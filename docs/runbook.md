@@ -272,7 +272,7 @@ reason the item count is one higher than the source object count.
 | `tick_item_timers`, `apply_night_darkness` | `FixedUpdate` | Both read the engine's D-42 world clock (`TimeOfDay`), which `StdlibPlugin` derives from the wall-anchored `WorldClock` at the cadence `content/stdlib.time.yaml` authors (Circle's 75 real s per MUD hour, so `seconds_per_real_second: 48`). `TbaHourTicker` turns the clock into whole MUD hours for item decay; `apply_night_darkness` mirrors Circle's `room_is_dark` onto authored `outdoor` rooms' runtime `RoomState.flags[Dark]` using the `Night` phase (hours 22..=4), and never touches an authored `dark` room. The clock is a pure function of wall time, so a restart resumes at the correct in-world instant. |
 | `auto_engage_system`, `npc_combatant_system`, `helper_system`, `pursuit_system` | `FixedUpdate` | Room-local aggro; alignment ±350 gating; Memory/Sentinel/StayZone/Helper. The room's `Occupants` relationship is current by construction. A player the observer cannot perceive through the engine `Concealment`/`Perception` seam (fed by the pack's `TbaHidden`/`TbaSneaking` sync; see §8) is skipped (`CAN_SEE`-style stealth). |
 | `handle_mail_commands`, `ensure_mailboxes`, `seed_player_mail` | `Update`, `BridgeSet::Game` (after `route_commands`) | The postmaster's `check`/`receive`/`mail <name>` over the stdlib `Mailbox`; `compose_mail_input` consumes the subject/body lines in `PreRoute` before the DG gate. `mail`/`check`/`receive` are declared in `stdlib.verbs`. |
-| `handle_board_commands`, `intercept_board_look`, `compose_board_input` | `Update`, `BridgeSet::Game` / `CommandSet::PreRoute` | Circle's bulletin boards over stdlib `BoardPosts`: `look/examine`/`read`/`write`/`remove`, with the post body composed before the DG gate. `stdlib.boards.yaml` maps the seven Circle board vnums. |
+| (stdlib) `board` / `boardread` / `boardwrite` / `boardremove` | `Update`, `BridgeSet::Game` (stdlib router) | Circle's bulletin boards are the **stdlib** command surface over `BoardPosts` now: `board`, `board read <n>`, `board write <subject> = <body>`, `board remove <n>`, plus `look <board>`. `stdlib.boards.yaml` maps the seven Circle board vnums; the pack ships no board code. |
 | `handle_bank_commands`, `ensure_bank_account` | `Update`, `BridgeSet::Game` | The bank/ATM `balance`/`deposit`/`withdraw` over `TbaGold` + `TbaBank`; the bank is an item in the nine Circle bank vnums. |
 | `petshop_system` | `Update`, `BridgeSet::Game` | The pet-shop `list`/`buy` over the stdlib `Followers` primitive; stock is the NPCs in the room after the seven Circle pet-shop rooms, priced `level * 300`. |
 | `handle_practice_commands`, `practice_cast_gate` | `Update`, `BridgeSet::Game` / `CommandSet::PreRoute` | The guildmaster `practice` command: Circle's learned/min/max class tables, the persisted `TbaPractice` percentages, level-up practice grants, and the `GET_SKILL == 0` spell refusal. |
@@ -392,7 +392,9 @@ These are recorded, not silent:
   broadcasts): the engine derives a weighted state per `(zone, slot, season)`
   with a fixed seed instead, so weather is deterministic and restart-stable but
   not identical to the C's sequence.
-- **Mail, boards and rent** are built on the MIB stdlib services (#37). The
+- **Mail, boards and rent** are built on the MIB stdlib services (#37). Boards
+  are now wholly stdlib (the `board …` command family); mail and rent keep a
+  thin Circle front end over the stdlib store/escrow. The
   **friends list** is not: it is MIB D-07 and is tracked in #38.
 - The stdlib `look`/`Scene` darkness checks read `Room::effective_flags`, so a
   night-written `RoomState.flags[Dark]` override (this pack's
@@ -452,8 +454,9 @@ These are recorded, not silent:
   - `kick`/`bash` deduct `SKILL_MOVE_COST` (10) movement and refuse at zero.
     This tbaMUD revision's `do_kick`/`do_bash` no longer contains the `GET_MOVE`
     check; the pack reinstates the classic Circle cost.
-- **Mail, boards and rent** now use the MIB stdlib services from PR #25. The
-  postmaster, board objects and receptionist own only the Circle command
+- **Mail, boards and rent** now use the MIB stdlib services from PR #25. Boards
+  are owned outright by stdlib (`board`, `board read/write/remove`); the
+  postmaster and receptionist own only the Circle command
   surface and policy; the stores and escrow are stdlib.
 - **`MOB_SPEC` special procedures** are no longer a non-goal: the converter
   emits the real assignment as `tba.npc_stats.spec_proc` (78 mobs), transcribed

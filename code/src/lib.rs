@@ -28,7 +28,6 @@
 //! [`TbaPlugin`] in later phases.
 
 pub mod bank;
-pub mod boards;
 pub mod clock;
 pub mod combat;
 pub mod content;
