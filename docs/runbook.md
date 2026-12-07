@@ -271,13 +271,13 @@ reason the item count is one higher than the source object count.
 | `zone_reset_system` | `FixedUpdate` | Ages zones; runs the `M/O/G/E/P/D/R` interpreter when `lifespan_mins` elapses. `when_desert` checks player occupancy by room `num` in `[bot, top]`. |
 | `tick_item_timers`, `apply_night_darkness` | `FixedUpdate` | Both read the engine's D-42 world clock (`TimeOfDay`), which `StdlibPlugin` derives from the wall-anchored `WorldClock` at the cadence `content/stdlib.time.yaml` authors (Circle's 75 real s per MUD hour, so `seconds_per_real_second: 48`). `TbaHourTicker` turns the clock into whole MUD hours for item decay; `apply_night_darkness` mirrors Circle's `room_is_dark` onto authored `outdoor` rooms' runtime `RoomState.flags[Dark]` using the `Night` phase (hours 22..=4), and never touches an authored `dark` room. The clock is a pure function of wall time, so a restart resumes at the correct in-world instant. |
 | `auto_engage_system`, `npc_combatant_system`, `helper_system`, `pursuit_system` | `FixedUpdate` | Room-local aggro; alignment ±350 gating; Memory/Sentinel/StayZone/Helper. The room's `Occupants` relationship is current by construction. A player the observer cannot perceive through the engine `Concealment`/`Perception` seam (fed by the pack's `TbaHidden`/`TbaSneaking` sync; see §8) is skipped (`CAN_SEE`-style stealth). |
-| `handle_mail_commands`, `ensure_mailboxes`, `seed_player_mail` | `Update`, `BridgeSet::Game` (after `route_commands`) | The postmaster's `check`/`receive`/`mail <name>` over the stdlib `Mailbox`; `compose_mail_input` consumes the subject/body lines in `PreRoute` before the DG gate. `mail`/`check`/`receive` are declared in `stdlib.verbs`. |
+| `ensure_mailboxes`, `seed_player_mail` | `Update`, `BridgeSet::Game` (after `route_commands`) | The stdlib router owns the whole `mail` command family (`mail`, `mail read/delete/send/compose`). The pack only attaches a `Mailbox` to every live player and applies the `stdlib.mail` seed messages once at character creation. |
 | (stdlib) `board` / `boardread` / `boardwrite` / `boardremove` | `Update`, `BridgeSet::Game` (stdlib router) | Circle's bulletin boards are the **stdlib** command surface over `BoardPosts` now: `board`, `board read <n>`, `board write <subject> = <body>`, `board remove <n>`, plus `look <board>`. `stdlib.boards.yaml` maps the seven Circle board vnums; the pack ships no board code. |
 | `handle_bank_commands`, `ensure_bank_account` | `Update`, `BridgeSet::Game` | The bank/ATM `balance`/`deposit`/`withdraw` over `TbaGold` + `TbaBank`; the bank is an item in the nine Circle bank vnums. |
 | `petshop_system` | `Update`, `BridgeSet::Game` | The pet-shop `list`/`buy` over the stdlib `Followers` primitive; stock is the NPCs in the room after the seven Circle pet-shop rooms, priced `level * 300`. |
 | `handle_practice_commands`, `practice_cast_gate` | `Update`, `BridgeSet::Game` / `CommandSet::PreRoute` | The guildmaster `practice` command: Circle's learned/min/max class tables, the persisted `TbaPractice` percentages, level-up practice grants, and the `GET_SKILL == 0` spell refusal. |
 | `handle_rent_commands`, `restore_rented_items` | `Update`, `BridgeSet::Game` | The receptionist/cryogenicist `offer`/`rent`: Circle's `MIN_RENT_COST + sum(item.rent)` formula and 35-item cap, then `storage::park_player_items`; `restore_player_items` returns the `rent`/`cryo` records on login. |
-| `attach_spec_procs`, `spec_proc_system` | `FixedUpdate` (after `npc_combatant_system`) | The C mobile special procedures named by `tba.npc_stats.spec_proc`. The castle staff (banzaii, rescue, cleaning, the guard inspection, the gambler/trainer emotes) and the mayor's and King's scheduled paths run here; the command-driven guild/postmaster/receptionist procedures attach their own systems in later phases. |
+| `attach_spec_procs`, `spec_proc_system` | `FixedUpdate` (after `npc_combatant_system`) | The C mobile special procedures named by `tba.npc_stats.spec_proc`. The castle staff (banzaii, rescue, cleaning, the guard inspection, the gambler/trainer emotes) and the mayor's and King's scheduled paths run here; the command-driven guild practice and receptionist rent are separate systems. |
 | `intercept_block_way` | `Update`, `CommandSet::PreRoute` (after `DgIntake::PreCommit`) | The castle `block_way` guards: Tim/Tom at the King's bedroom and Dick/David at the treasury refuse `east` for a player in their room. The line is claimed like any other pre-route refusal. |
 | `resolve_rounds`, `tick_buffs` | `TbaRound` (every 3 s on the frame clock) | Combat rounds. Deliberately **not** on `tick_hz`, so combat never forces the engine tick rate. |
 | `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_party_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `group`/`gtell`(`;`)/`follow`/`unfollow`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`, `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
@@ -393,8 +393,9 @@ These are recorded, not silent:
   with a fixed seed instead, so weather is deterministic and restart-stable but
   not identical to the C's sequence.
 - **Mail, boards and rent** are built on the MIB stdlib services (#37). Boards
-  are now wholly stdlib (the `board …` command family); mail and rent keep a
-  thin Circle front end over the stdlib store/escrow. The
+  and mail are wholly stdlib now (the `board …` and `mail …` command families;
+  the pack only attaches mailboxes and seeds the welcome letters). Rent keeps a
+  thin Circle front end over the stdlib escrow. The
   **friends list** is not: it is MIB D-07 and is tracked in #38.
 - The stdlib `look`/`Scene` darkness checks read `Room::effective_flags`, so a
   night-written `RoomState.flags[Dark]` override (this pack's
@@ -455,17 +456,18 @@ These are recorded, not silent:
     This tbaMUD revision's `do_kick`/`do_bash` no longer contains the `GET_MOVE`
     check; the pack reinstates the classic Circle cost.
 - **Mail, boards and rent** now use the MIB stdlib services from PR #25. Boards
-  are owned outright by stdlib (`board`, `board read/write/remove`); the
-  postmaster and receptionist own only the Circle command
-  surface and policy; the stores and escrow are stdlib.
+  and mail are owned outright by stdlib (`board`, `board read/write/remove`,
+  `mail`, `mail read/delete/send/compose`); the receptionist owns only the
+  Circle rent policy, and the postmaster is flavour (the C's presence gate and
+  150-coin stamp are deliberately not reproduced).
 - **`MOB_SPEC` special procedures** are no longer a non-goal: the converter
   emits the real assignment as `tba.npc_stats.spec_proc` (78 mobs), transcribed
   from `spec_assign.c`/`castle.c`, and the flag itself is no longer a drop.
   Eight flagged mobs have no procedure at all. The ambient procedures (banzaii,
   rescue, cleaning, the guard/gambler/trainer emotes, the mayor and King
-  schedules and the `block_way` guards) run in `mib_tba::spec`. The
-  guild/postmaster/receptionist procedures still need the practice, mail and
-  rent subsystems; they are the remaining #31 work.
+  schedules and the `block_way` guards) run in `mib_tba::spec`. The guild
+  practice and receptionist rent procedures are their own systems; the
+  postmaster is flavour over the stdlib mail commands.
   NPC e-specs (`mob_espec`) are mapped onto `tba.npc_stats.attributes` and
   `.saves`; only `BareHandAttack` (display-only) and `StrAdd` (exceptional
   strength) remain named `mob_espec` drops.

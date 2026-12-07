@@ -185,7 +185,6 @@ impl Plugin for TbaPlugin {
         app.init_resource::<mib_stdlib::prelude::TimeOfDay>();
         app.init_resource::<TbaParties>();
         app.init_resource::<crate::spec::TbaSpecRng>();
-        app.init_resource::<crate::mail::MailCompose>();
         app.init_schedule(TbaRound);
         crate::dg::register(app);
 
@@ -257,14 +256,11 @@ impl Plugin for TbaPlugin {
                 .in_set(CommandSet::PreRoute)
                 .after(crate::dg::intake::DgIntake::PreCommit),
         );
-        // A mail compose body is consumed before the DG command gate so a
-        // body line is never offered to a trigger or the router.
+        // A practice line is consumed before the DG command gate so it is
+        // never offered to a trigger or the router.
         app.add_systems(
             Update,
-            (
-                crate::mail::compose_mail_input,
-                crate::practice::practice_cast_gate,
-            )
+            crate::practice::practice_cast_gate
                 .in_set(CommandSet::PreRoute)
                 .before(crate::dg::intake::DgIntake::CommandGate),
         );
@@ -273,7 +269,6 @@ impl Plugin for TbaPlugin {
             (
                 crate::mail::ensure_mailboxes,
                 crate::mail::seed_player_mail,
-                crate::mail::handle_mail_commands,
                 crate::bank::ensure_bank_account,
                 crate::practice::ensure_practice,
             )
