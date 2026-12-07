@@ -1791,10 +1791,8 @@ fn the_social_handler_skips_a_taken_over_command() {
 }
 
 #[test]
-fn the_party_handler_skips_a_taken_over_command() {
-    assert_skips_claimed!(mib_tba::party::handle_party_commands, "group", |app| {
-        app.init_resource::<mib_tba::party::TbaParties>();
-    });
+fn the_follow_handler_skips_a_taken_over_command() {
+    assert_skips_claimed!(mib_tba::party::handle_follow_commands, "follow", |_| {});
 }
 
 #[test]

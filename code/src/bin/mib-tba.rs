@@ -340,6 +340,16 @@ fn set_id(slot: &mut Option<String>, value: String, source: &str) -> Result<(), 
     Ok(())
 }
 
+/// The game's built-in rules include player groups (D-05), and the pack ships
+/// no config of its own. Apply that default only when the operator gave no
+/// config file; an explicit config is authoritative, including
+/// `[game.parties] enabled = false`.
+fn apply_game_defaults(cfg: &mut mib_core::config::Config, config_supplied: bool) {
+    if !config_supplied {
+        cfg.game.parties.enabled = true;
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args = parse_args().map_err(|message| {
         format!(
@@ -349,6 +359,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
 
     let mut cfg = mib_core::config::load(args.config.as_deref())?;
+    apply_game_defaults(&mut cfg, args.config.is_some());
     let packs = if args.packs.is_empty() {
         default_packs()
     } else {
@@ -408,6 +419,23 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn the_game_default_enables_parties_only_without_a_config() {
+        let mut cfg = mib_core::config::Config::default();
+        apply_game_defaults(&mut cfg, false);
+        assert!(
+            cfg.game.parties.enabled,
+            "the game default turns groups on when no config is supplied"
+        );
+
+        let mut cfg = mib_core::config::Config::default();
+        apply_game_defaults(&mut cfg, true);
+        assert!(
+            !cfg.game.parties.enabled,
+            "an operator config stays authoritative"
+        );
+    }
 
     fn parse(argv: &[&str]) -> Result<Args, String> {
         parse_args_from(argv.iter().copied())

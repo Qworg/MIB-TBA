@@ -34,8 +34,8 @@
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    CarriedBy, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId, NpcKey, Player,
-    PlayerDefeated, SessionState, spawn_item_carried_by_entity,
+    CarriedBy, InParty, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId,
+    NpcKey, Party, Player, PlayerDefeated, SessionState, spawn_item_carried_by_entity,
 };
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -497,7 +497,7 @@ pub(crate) fn plan_cast<'a>(
     actors: &ActorView<'_, '_>,
     npcs: &NpcView<'_, '_>,
     hidden: &StealthView<'_, '_>,
-    parties: Option<&crate::party::TbaParties>,
+    party_members: Option<&[Entity]>,
 ) -> CastOutcome<'a> {
     let ActorView {
         sessions: _,
@@ -596,10 +596,8 @@ pub(crate) fn plan_cast<'a>(
         // caster in no party is a party of one.
         SpellTarget::Party => {
             let mut members = vec![session];
-            if let (Some(parties), Some(here)) = (parties, room)
-                && let Some(list) = parties.members_of(session)
-            {
-                for member in list {
+            if let (Some(list), Some(here)) = (party_members, room) {
+                for &member in list {
                     if member != session
                         && players
                             .get(member)
@@ -704,7 +702,8 @@ pub(crate) fn plan_cast<'a>(
 pub struct CastContext<'w, 's> {
     pub claimed: Option<Res<'w, crate::dg::intake::commands::DgClaimed>>,
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
-    pub parties: Option<Res<'w, crate::party::TbaParties>>,
+    pub in_party: Query<'w, 's, &'static InParty>,
+    pub party_entities: Query<'w, 's, &'static Party>,
 }
 
 /// `BridgeSet::Game`: translate `cast '<spell>' [target]` into a spell effect.
@@ -762,6 +761,13 @@ pub fn handle_cast_command(
         let PlayerInput::RawLine(line) = &msg.input else {
             continue;
         };
+        let party_members: Vec<Entity> = context
+            .in_party
+            .get(session)
+            .ok()
+            .and_then(|link| context.party_entities.get(link.0).ok())
+            .map(|party| party.members.clone())
+            .unwrap_or_default();
         let plan = match plan_cast(
             session,
             line,
@@ -770,7 +776,7 @@ pub fn handle_cast_command(
             &actors,
             &npcs,
             &hidden,
-            context.parties.as_deref(),
+            Some(&party_members),
         ) {
             CastOutcome::NotCast => continue,
             CastOutcome::Denied(message) => {

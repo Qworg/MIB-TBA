@@ -93,8 +93,7 @@ pub mod prelude {
     };
     pub use crate::module::{MODULE_NAME, TbaContent, TbaModule, TbaPlugin};
     pub use crate::party::{
-        LeaveOutcome, PartyCommand, TbaFollowing, TbaParties, TbaParty, cleanup_parties_on_logout,
-        follow_system, handle_party_commands, parse_party_line,
+        FollowCommand, TbaFollowing, follow_system, handle_follow_commands, parse_follow_line,
     };
     pub use crate::shops::{ShopCommand, handle_shop_commands, parse_shop_line};
     pub use crate::skills::{

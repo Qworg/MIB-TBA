@@ -1498,10 +1498,17 @@ fn group_recall_takes_the_party_and_leaves_everyone_else() {
     let friend = spawn_player(&mut app, far, "Friend", "mage", 100);
     let stranger = spawn_player(&mut app, far, "Stranger", "mage", 100);
     {
-        let mut parties = TbaParties::default();
-        assert!(parties.create(mage));
-        assert!(parties.add_member(mage, friend));
-        app.insert_resource(parties);
+        let party = app
+            .world_mut()
+            .spawn(Party {
+                leader: mage,
+                members: vec![mage, friend],
+                formed_at: 0.0,
+            })
+            .id();
+        for member in [mage, friend] {
+            app.world_mut().entity_mut(member).insert(InParty(party));
+        }
     }
 
     cast(&mut app, mage, "cast 'group recall'");
@@ -1611,10 +1618,17 @@ fn party_fixture() -> (App, Entity, Entity, Entity) {
     let mage = spawn_player(&mut app, here, "Mage", "mage", 100);
     let friend = spawn_player(&mut app, here, "Friend", "mage", 100);
     let stranger = spawn_player(&mut app, here, "Stranger", "mage", 100);
-    let mut parties = TbaParties::default();
-    assert!(parties.create(mage));
-    assert!(parties.add_member(mage, friend));
-    app.insert_resource(parties);
+    let party = app
+        .world_mut()
+        .spawn(Party {
+            leader: mage,
+            members: vec![mage, friend],
+            formed_at: 0.0,
+        })
+        .id();
+    for member in [mage, friend] {
+        app.world_mut().entity_mut(member).insert(InParty(party));
+    }
     (app, mage, friend, stranger)
 }
 

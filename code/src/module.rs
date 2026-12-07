@@ -36,7 +36,6 @@ use crate::dg::script::DgProtos;
 use crate::dg::vars::TbaTriggerVars;
 use crate::equipment::TbaEquipmentSave;
 use crate::items::TbaHourTicker;
-use crate::party::TbaParties;
 use crate::triggers::content::{TriggerDef, TriggerId, TriggersSection};
 use crate::triggers::quests::trigger_quest_bridge_system;
 use crate::zones::ZoneTracker;
@@ -183,7 +182,6 @@ impl Plugin for TbaPlugin {
         // seeded from `stdlib.time`; init it so a bare `TbaPlugin` composition
         // (tests) has one. `init_resource` never overwrites the seeded one.
         app.init_resource::<mib_stdlib::prelude::TimeOfDay>();
-        app.init_resource::<TbaParties>();
         app.init_resource::<crate::spec::TbaSpecRng>();
         app.init_schedule(TbaRound);
         crate::dg::register(app);
@@ -299,7 +297,7 @@ impl Plugin for TbaPlugin {
                 crate::rent::handle_rent_commands,
                 crate::socials::handle_social_commands,
                 crate::clock::handle_time_command,
-                crate::party::handle_party_commands,
+                crate::party::handle_follow_commands,
             )
                 .chain()
                 .in_set(TbaGame::Commands),
@@ -428,7 +426,6 @@ impl Plugin for TbaPlugin {
                 crate::combat::pursuit_system,
                 crate::party::follow_system,
                 crate::spec::spec_proc_system,
-                crate::party::cleanup_parties_on_logout,
             )
                 .chain()
                 .before(SaveSet),
@@ -508,13 +505,9 @@ mod tests {
     }
 
     #[test]
-    fn tba_plugin_installs_the_party_resource() {
+    fn tba_plugin_installs_the_script_runtime() {
         let mut app = App::new();
         app.add_plugins(TbaPlugin);
-        assert!(
-            app.world().get_resource::<TbaParties>().is_some(),
-            "the party resource is installed by the plugin"
-        );
         assert!(
             app.world().get_resource::<crate::dg::DgVm>().is_some(),
             "the script runtime state is installed by the plugin"

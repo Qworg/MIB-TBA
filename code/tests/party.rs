@@ -1,11 +1,10 @@
-//! Issue #20 integration tests for TBA parties/groups, `gtell`, `follow`, and
-//! party XP sharing.
+//! Issue #20 integration tests for TBA `follow` and the party XP split.
 //!
-//! These drive the real systems against a small ECS app: `handle_party_commands`
-//! for the raw-line commands, `follow_system` for the movement bridge, and
-//! `award_kill_rewards` with a hand-written [`NpcDefeated`] for the reward
-//! split. They cover form/list/leave/disband, an outsider rejection, `gtell`
-//! delivery, the XP split among present members only, and the gold rule.
+//! Party **membership** and chat are stdlib D-05 (covered by
+//! `mib-stdlib`'s own party tests); this file drives the two pack pieces that
+//! remain: `handle_follow_commands` + `follow_system` for a player following
+//! another player, and `award_kill_rewards` splitting a kill among a stdlib
+//! `Party`'s present members.
 //!
 //! Tests may unwrap/expect — a panic here is a test failure, not a fault.
 
@@ -42,15 +41,13 @@ fn content() -> TbaContent {
 fn test_app() -> App {
     let mut app = App::new();
     app.insert_resource(content());
-    app.init_resource::<TbaParties>();
     app.add_message::<OutputEvent>();
     app.add_message::<CommandReceived>();
     app.add_message::<NpcDefeated>();
     app.add_systems(
         Update,
-        (handle_party_commands, follow_system, award_kill_rewards).chain(),
+        (handle_follow_commands, follow_system, award_kill_rewards).chain(),
     );
-    app.add_systems(FixedUpdate, cleanup_parties_on_logout);
     app
 }
 
@@ -82,16 +79,19 @@ fn send_line(app: &mut App, session: Entity, line: &str) {
         .write(CommandReceived {
             id: CommandId::default(),
             session,
-            session_id: 1,
+            session_id: 0,
             input: PlayerInput::RawLine(line.to_owned()),
         });
 }
 
-/// Drain the frame's output once; `text_for` then slices it per session.
 fn drain_text(app: &mut App) -> Vec<(Entity, String)> {
-    app.world_mut()
+    let events: Vec<OutputEvent> = app
+        .world_mut()
         .resource_mut::<Messages<OutputEvent>>()
         .drain()
+        .collect();
+    events
+        .into_iter()
         .filter_map(|event| match event.payload {
             OutboundPayload::Text { body, .. } | OutboundPayload::Error { body, .. } => {
                 Some((event.session, body.render_plain()))
@@ -105,192 +105,38 @@ fn text_for(events: &[(Entity, String)], session: Entity) -> String {
     events
         .iter()
         .filter(|(target, _)| *target == session)
-        .map(|(_, body)| body.clone())
+        .map(|(_, text)| text.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 fn xp_of(app: &App, entity: Entity) -> u64 {
-    app.world().get::<TbaProgress>(entity).unwrap().xp
+    app.world()
+        .get::<TbaProgress>(entity)
+        .map(|progress| progress.xp)
+        .unwrap_or(0)
 }
 
 fn gold_of(app: &App, entity: Entity) -> u32 {
-    app.world().get::<TbaGold>(entity).unwrap().0
+    app.world()
+        .get::<TbaGold>(entity)
+        .map(|gold| gold.0)
+        .unwrap_or(0)
 }
 
-fn parties(app: &App) -> &TbaParties {
-    app.world().resource::<TbaParties>()
-}
-
-#[test]
-fn group_forms_lists_and_leaves() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-
-    send_line(&mut app, alice, "group Bob");
-    app.update();
-    assert!(
-        parties(&app).same_party(alice, bob),
-        "Alice and Bob are grouped"
-    );
-    assert_eq!(parties(&app).party_of(alice).unwrap().leader, alice);
-
-    send_line(&mut app, alice, "group");
-    app.update();
-    let events = drain_text(&mut app);
-    let listing = text_for(&events, alice);
-    assert!(listing.contains("Your group consists of:"), "{listing}");
-    assert!(listing.contains("Alice (leader)"), "{listing}");
-    assert!(listing.contains("Bob"), "{listing}");
-
-    send_line(&mut app, bob, "group leave");
-    app.update();
-    assert!(parties(&app).in_party(alice));
-    assert!(!parties(&app).in_party(bob));
-    assert_eq!(
-        parties(&app).members_of(alice).unwrap().len(),
-        1,
-        "only the leader remains"
-    );
-
-    send_line(&mut app, bob, "group leave");
-    app.update();
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, bob).contains("aren't part of a group"),
-        "leaving twice is refused"
-    );
-}
-
-#[test]
-fn a_non_leader_cannot_add_and_a_grouped_player_cannot_be_stolen() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-    let carol = spawn_player(&mut app, room, "Carol");
-    let dave = spawn_player(&mut app, room, "Dave");
-
-    send_line(&mut app, alice, "group Bob");
-    app.update();
-
-    // Bob is not the leader: he cannot extend the party.
-    send_line(&mut app, bob, "group Carol");
-    app.update();
-    assert!(
-        !parties(&app).in_party(carol),
-        "a non-leader cannot add members"
-    );
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, bob).contains("Only the group's leader"),
-        "the refusal names the leader rule"
-    );
-
-    // Carol founds her own party with Dave; Alice cannot steal Carol into hers.
-    send_line(&mut app, carol, "group Dave");
-    app.update();
-    assert!(parties(&app).same_party(carol, dave));
-
-    send_line(&mut app, alice, "group Carol");
-    app.update();
-    assert!(
-        !parties(&app).same_party(alice, carol),
-        "Carol stays in her own group"
-    );
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, alice).contains("already in a group"),
-        "the outsider is rejected"
-    );
-
-    // A player can join an existing group by naming one of its members.
-    send_line(&mut app, dave, "group leave");
-    app.update();
-    send_line(&mut app, dave, "group Carol");
-    app.update();
-    assert!(
-        parties(&app).same_party(carol, dave),
-        "joining an existing group is allowed"
-    );
-}
-
-#[test]
-fn disband_removes_everyone_but_only_the_leader_may_do_it() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-
-    send_line(&mut app, alice, "group Bob");
-    app.update();
-
-    send_line(&mut app, bob, "group disband");
-    app.update();
-    assert!(
-        parties(&app).same_party(alice, bob),
-        "a member cannot disband"
-    );
-    let events = drain_text(&mut app);
-    assert!(text_for(&events, bob).contains("Only the group's leader"));
-
-    send_line(&mut app, alice, "group disband");
-    app.update();
-    assert!(parties(&app).is_empty(), "the leader disbands the group");
-}
-
-#[test]
-fn gtell_reaches_party_members_and_the_semicolon_shorthand_works() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-    let carol = spawn_player(&mut app, room, "Carol");
-
-    send_line(&mut app, alice, "group Bob");
-    app.update();
-    let _ = drain_text(&mut app);
-
-    send_line(&mut app, alice, "gtell hello party");
-    app.update();
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, bob).contains("[Group] Alice says, 'hello party'"),
-        "the member hears the group tell"
-    );
-    assert!(
-        text_for(&events, alice).contains("You group-say, 'hello party'"),
-        "the speaker sees their own tell"
-    );
-    assert!(
-        text_for(&events, carol).is_empty(),
-        "an outsider does not hear the tell"
-    );
-
-    send_line(&mut app, alice, "; shorthand");
-    app.update();
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, bob).contains("[Group] Alice says, 'shorthand'"),
-        "the ; shorthand is group-say"
-    );
-}
-
-#[test]
-fn gtell_without_a_group_or_message_is_refused() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-
-    send_line(&mut app, alice, "gtell hello");
-    app.update();
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, alice).contains("not a member of a group"),
-        "an ungrouped tell is refused"
-    );
+/// Put `members` in one stdlib party led by `leader`.
+fn form_party(app: &mut App, leader: Entity, members: &[Entity]) {
+    let party = app
+        .world_mut()
+        .spawn(Party {
+            leader,
+            members: members.to_vec(),
+            formed_at: 0.0,
+        })
+        .id();
+    for member in members {
+        app.world_mut().entity_mut(*member).insert(InParty(party));
+    }
 }
 
 #[test]
@@ -304,10 +150,7 @@ fn experience_is_split_among_present_party_members_and_gold_stays_with_the_kille
     let dave = spawn_player(&mut app, room, "Dave");
 
     // Alice leads a party of Alice + Bob + Dave; Carol is an outsider.
-    send_line(&mut app, alice, "group Bob");
-    send_line(&mut app, alice, "group Dave");
-    app.update();
-    assert_eq!(parties(&app).members_of(alice).unwrap().len(), 3);
+    form_party(&mut app, alice, &[alice, bob, dave]);
 
     // Dave wanders to another room, so he is in the party but not present.
     app.world_mut()
@@ -443,25 +286,4 @@ fn follow_rejects_loops() {
         text_for(&events, bob).contains("loops"),
         "the refusal names the loop"
     );
-}
-
-#[test]
-fn a_despawned_player_is_dropped_from_the_party() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-
-    send_line(&mut app, alice, "group Bob");
-    app.update();
-    assert!(parties(&app).same_party(alice, bob));
-
-    app.world_mut().entity_mut(bob).despawn();
-    app.world_mut().run_schedule(FixedUpdate);
-    app.world_mut().flush();
-    assert!(
-        !parties(&app).members_of(alice).unwrap().contains(&bob),
-        "a despawned player leaves the party"
-    );
-    assert_eq!(parties(&app).party_of(alice).unwrap().leader, alice);
 }

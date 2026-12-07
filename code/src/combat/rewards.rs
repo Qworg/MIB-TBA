@@ -14,11 +14,10 @@
 //! which regenerates the base block from the new level.
 
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Location, NpcId, NpcKey, Player, Session, SessionState};
+use mib_stdlib::prelude::{InParty, Location, NpcId, NpcKey, Party, Player, Session, SessionState};
 
 use crate::content::TbaClassDef;
 use crate::module::TbaContent;
-use crate::party::TbaParties;
 
 use super::model::{TbaAlignment, TbaCombatant, TbaGold, TbaProgress};
 use super::progression::level_for_xp;
@@ -207,7 +206,7 @@ pub fn alignment_after_kill(killer: i32, victim: i32) -> i32 {
 ///
 /// ## Party split (issue #20)
 ///
-/// When the killer is in a [`TbaParties`] group, the NPC's experience is
+/// When the killer is in a stdlib [`Party`] (D-05), the NPC's experience is
 /// shared among the killer and the group members **present in the killer's
 /// room** (and online); gold stays with the killer. The rule is the pack's
 /// documented simple one: `share = max(1, experience / n)` where `n` is the
@@ -232,7 +231,8 @@ pub fn award_kill_rewards(
     >,
     locations: Query<&Location>,
     sessions: Query<&Session>,
-    parties: Option<Res<TbaParties>>,
+    in_party: Query<&InParty>,
+    party_entities: Query<&Party>,
     content: Option<Res<TbaContent>>,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -240,15 +240,16 @@ pub fn award_kill_rewards(
     let content = content.as_deref().unwrap_or(&empty);
     for event in defeated.read() {
         let mut recipients = vec![event.killer];
-        if let (Some(parties), Some(room)) = (
-            parties.as_deref(),
-            locations
+        if let Some(room) = locations
+            .get(event.killer)
+            .ok()
+            .map(|location| location.room)
+            && let Some(party) = in_party
                 .get(event.killer)
                 .ok()
-                .map(|location| location.room),
-        ) && let Some(members) = parties.members_of(event.killer)
+                .and_then(|link| party_entities.get(link.0).ok())
         {
-            for member in members {
+            for &member in &party.members {
                 if member == event.killer || recipients.contains(&member) {
                     continue;
                 }
