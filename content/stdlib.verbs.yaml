@@ -64,9 +64,6 @@ verbs:
   practice:
     description: Spend a practice session at a guildmaster.
     effects: []
-  receive:
-    description: Receive mail from a postmaster.
-    effects: []
   time:
     description: Report the in-world time.
     effects: []

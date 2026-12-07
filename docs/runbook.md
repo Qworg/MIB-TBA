@@ -400,6 +400,12 @@ These are recorded, not silent:
   the pack only attaches mailboxes and seeds the welcome letters). Rent keeps a
   thin Circle front end over the stdlib escrow. The
   **friends list** is not: it is MIB D-07 and is tracked in #38.
+- **Tracked upstream requests** (filed on `Qworg/MIB`): #222 shop opening hours
+  and `trade_with` gating (the shop handler stays pack-side until it lands);
+  #224 a player-follow-player primitive (the pack's `follow` is the current
+  home); #223 a multi-line board post composer; #225 a tri-state
+  `[game.parties]` gate (the game binary's no-config default is the current
+  workaround).
 - The stdlib `look`/`Scene` darkness checks read `Room::effective_flags`, so a
   night-written `RoomState.flags[Dark]` override (this pack's
   `apply_night_darkness`) is both the persisted runtime authority and what the
