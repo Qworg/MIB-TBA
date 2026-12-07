@@ -387,10 +387,9 @@ fn an_object_goes_to_a_room_a_carrier_and_a_container() {
     let sword = item_on_ground(&mut app, temple, 3001, "a sword");
     let lamp = item_on_ground(&mut app, temple, 3003, "a lamp");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 1,
-        contents: Vec::new(),
-    });
+    app.world_mut()
+        .entity_mut(sack)
+        .insert(Container { capacity: 1 });
     let ids = [temple, square, guard, sword, lamp, sack].map(|e| uid(&mut app, e));
     let [t, sq, g, sw, la, sa] = ids;
 
@@ -418,8 +417,10 @@ fn an_object_goes_to_a_room_a_carrier_and_a_container() {
         assert_eq!(host.room_contents(t), [sa]);
     });
     assert_eq!(
-        app.world().get::<Container>(sack).unwrap().contents,
-        [sword, lamp]
+        app.world()
+            .get::<ContainerContents>(sack)
+            .map(ContainerContents::entities),
+        Some(&[sword, lamp][..])
     );
 }
 
@@ -429,16 +430,10 @@ fn detaching_an_object_leaves_it_in_no_place() {
     let temple = room(&mut app, 3001);
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
-    let inside = item_inside(&mut app, sack, 3001, "a sword");
     app.world_mut()
-        .get_mut::<Container>(sack)
-        .unwrap()
-        .contents
-        .push(inside);
+        .entity_mut(sack)
+        .insert(Container { capacity: 5 });
+    let inside = item_inside(&mut app, sack, 3001, "a sword");
     let carried = item_carried(&mut app, guard, 3003, "a lamp");
     let [sa, i, c, g] = [sack, inside, carried, guard].map(|e| uid(&mut app, e));
 
@@ -454,10 +449,8 @@ fn detaching_an_object_leaves_it_in_no_place() {
     });
     assert!(
         app.world()
-            .get::<Container>(sack)
-            .unwrap()
-            .contents
-            .is_empty()
+            .get::<ContainerContents>(sack)
+            .is_none_or(|contents| contents.entities().is_empty())
     );
 }
 
@@ -550,16 +543,10 @@ fn extracting_a_worn_or_contained_object_clears_where_it_was() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let worn = item_worn(&mut app, guard, WearSlot::Wield, 3001, "a sword");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
-    let held = item_inside(&mut app, sack, 3003, "a lamp");
     app.world_mut()
-        .get_mut::<Container>(sack)
-        .unwrap()
-        .contents
-        .push(held);
+        .entity_mut(sack)
+        .insert(Container { capacity: 5 });
+    let held = item_inside(&mut app, sack, 3003, "a lamp");
     let [g, w, sa, h] = [guard, worn, sack, held].map(|e| uid(&mut app, e));
     run(&mut app, |host| {
         host.cmd_extract_obj(w);
@@ -571,10 +558,8 @@ fn extracting_a_worn_or_contained_object_clears_where_it_was() {
     assert!(worn_set.is_empty());
     assert!(
         app.world()
-            .get::<Container>(sack)
-            .unwrap()
-            .contents
-            .is_empty()
+            .get::<ContainerContents>(sack)
+            .is_none_or(|contents| contents.entities().is_empty())
     );
 }
 
@@ -751,10 +736,9 @@ fn an_object_overwritten_takes_the_new_vnum_and_keeps_its_place() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_carried(&mut app, guard, 3002, "a sack");
     let inner = item_inside(&mut app, sack, 3003, "a lamp");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 1,
-        contents: vec![inner],
-    });
+    app.world_mut()
+        .entity_mut(sack)
+        .insert(Container { capacity: 1 });
     let [g, sa, i] = [guard, sack, inner].map(|e| uid(&mut app, e));
     let temp = run(&mut app, |host| host.cmd_read_object(3001)).expect("temp");
     run(&mut app, |host| {
@@ -768,8 +752,8 @@ fn an_object_overwritten_takes_the_new_vnum_and_keeps_its_place() {
     // No longer a container, but what was inside stays inside.
     assert_eq!(
         app.world()
-            .get::<Container>(sack)
-            .map(|c| c.contents.clone()),
+            .get::<ContainerContents>(sack)
+            .map(|c| c.entities().to_vec()),
         Some(vec![inner]),
     );
 }

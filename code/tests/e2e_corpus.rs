@@ -29,7 +29,9 @@ const UNMODELLED: &[&str] = &[
     "char_update_pos_dead",
     "char_weight",
     "magic_affect_bit",
+    "mobcmd.order",
     "mtransform.stats",
+    "syslog",
 ];
 
 /// Run every trigger record's body once against the real ECS host. The body

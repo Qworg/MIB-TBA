@@ -402,8 +402,8 @@ fn restore(world: &mut World, mover: Entity, room: Entity, restamp: bool) {
     let Ok(mut entity) = world.get_entity_mut(mover) else {
         return;
     };
-    if let Some(mut location) = entity.get_mut::<Location>() {
-        location.room = room;
+    if entity.get::<Location>().is_some() {
+        entity.insert(Location { room });
     }
     if !restamp && let Some(mut order) = entity.get_mut::<DgOrder>() {
         // The stamp is current again: placement stamping must not renew it.
@@ -645,15 +645,19 @@ pub fn observe_movement(world: &mut World, mut seen: Local<Option<SeenQuery>>) {
             restore(world, mover.entity, mover.from, false);
             continue;
         }
-        if let Some(mut location) = world.get_mut::<Location>(mover.entity) {
-            location.room = mover.from;
+        if world.get::<Location>(mover.entity).is_some() {
+            world
+                .entity_mut(mover.entity)
+                .insert(Location { room: mover.from });
         }
         let allowed = with_host(world, |host| {
             leave_allowed(host, mover.entity, mover.from, dir)
         });
         let sent_back = if allowed {
-            if let Some(mut location) = world.get_mut::<Location>(mover.entity) {
-                location.room = mover.to;
+            if world.get::<Location>(mover.entity).is_some() {
+                world
+                    .entity_mut(mover.entity)
+                    .insert(Location { room: mover.to });
             }
             arrive(world, mover.entity, mover.from, Travel::Walk(dir))
         } else {

@@ -552,7 +552,7 @@ supported-mob-command list comes from the game's `cmd_info[]` table through
 `crates/dg-vm` is deliberately dependency-free (empty `[dependencies]`) and
 engine-agnostic: it reaches the world only through the `DgHost` trait, so it
 builds and tests in seconds without the engine and the converter uses its
-analyzer without linking the game (969 tests). `crates/dg-vm/src/lib.rs` carries
+analyzer without linking the game. `crates/dg-vm/src/lib.rs` carries
 the model and call graph; the layering is:
 
 - `types` (ids, variables, `Script`/`TrigInstance`s, trigger-type bits,

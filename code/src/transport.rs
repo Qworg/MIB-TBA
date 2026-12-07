@@ -84,7 +84,7 @@ pub fn warp(world: &mut World, ch: Entity, room: Entity) -> bool {
             combatant.position = Position::Standing;
         }
     }
-    if world.get_mut::<Location>(ch).is_none() {
+    if world.get::<Location>(ch).is_none() {
         // Nothing to move, or a character with no location at all.
         if world.get::<Player>(ch).is_none() && world.get::<Npc>(ch).is_none() {
             return false;

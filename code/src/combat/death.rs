@@ -83,6 +83,7 @@ pub fn apply_death_penalty(
                     description: GOLD_ITEM_DESCRIPTION.to_owned(),
                     value: Some(amount),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(event.player),
             ));
@@ -340,6 +341,7 @@ mod tests {
                     description: GOLD_ITEM_DESCRIPTION.to_owned(),
                     value: Some(amount),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(holder),
             ))
@@ -412,6 +414,7 @@ mod tests {
                     description: String::new(),
                     value: Some(50),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(player),
             ))

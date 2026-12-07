@@ -355,6 +355,8 @@ pub fn convert(options: &ConvertOptions) -> Result<Conversion> {
                 // The converted world is one temperate continent; the pack
                 // authors a matching `stdlib.weather.yaml` zone (D-42).
                 weather_zone: Some(mib_stdlib::content::WeatherZoneId::from(TBA_WEATHER_ZONE)),
+                recall: None,
+                theme: None,
             },
         );
 
@@ -714,6 +716,7 @@ fn insert_gold_prototype(bundle: &mut OutputBundle) {
             name: GOLD_ITEM_NAME.to_owned(),
             description: GOLD_ITEM_DESCRIPTION.to_owned(),
             value: Some(1),
+            quantity: 1,
             container: None,
             tags: Vec::new(),
         });
@@ -1404,6 +1407,7 @@ fn map_item(raw: &RawObj, zr: &mut ZoneReport) -> (ItemDef, TbaItemDef) {
             capitalize_first(&raw.description)
         },
         value: Some(cost),
+        quantity: 1,
         container: if raw.obj_type == 15 {
             Some(ContainerDef {
                 capacity: raw.values[0].max(0) as u32,
@@ -2242,15 +2246,18 @@ fn map_quest(
             origin: QuestOrigin::Authored,
             requires: map_quest_requirements(raw),
             on_complete: Vec::new(),
+            // tbaMUD's quest flag bit 0 marks a repeatable quest; the engine
+            // now models that directly (D-14), so it is no longer a pseudo-flag.
+            repeatable: raw.flags & 1 != 0,
         },
     ))
 }
 
-/// The quest's chain edges and flags, as the D-14 schema records them.
+/// The quest's chain edges, as the D-14 schema records them.
 ///
 /// `prereq`, `prev_quest` and `next_quest` name the quests that must already
-/// be complete; the repeatable bit is a quest flag. These were named drops
-/// before the engine grew `QuestRequirements`.
+/// be complete. These were named drops before the engine grew
+/// `QuestRequirements`.
 fn map_quest_requirements(raw: &RawQuest) -> QuestRequirements {
     let mut requires = QuestRequirements::default();
     for vnum in [raw.prereq, raw.prev_quest, raw.next_quest] {
@@ -2260,9 +2267,6 @@ fn map_quest_requirements(raw: &RawQuest) -> QuestRequirements {
                 requires.quests.push(quest);
             }
         }
-    }
-    if raw.flags & 1 != 0 {
-        requires.flags.push(SmolStr::new("repeatable"));
     }
     requires
 }

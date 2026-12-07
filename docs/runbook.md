@@ -54,9 +54,9 @@ cd MIB-TBA
 cargo build -p mib-tba              # the game runtime
 cargo build -p tbaport             # the converter (build-time tool)
 
-cargo test -p mib-tba              # 833 tests: unit + combat/death/equipment/shops/spells/rewards/DG/pack
-cargo test -p dg-vm                # 969 tests: the DG interpreter and corpus smoke
-cargo test -p tbaport              # 62 tests: parsers, determinism, full-conversion validation
+cargo test -p mib-tba              # unit + combat/death/equipment/shops/spells/rewards/DG/pack
+cargo test -p dg-vm                # the DG interpreter and corpus smoke
+cargo test -p tbaport              # parsers, determinism, full-conversion validation
 ```
 
 `cargo test -p mib-tba --test pack` is the pack contract test: it loads
@@ -269,8 +269,8 @@ reason the item count is one higher than the source object count.
 | System | Schedule | Notes |
 |---|---|---|
 | `zone_reset_system` | `FixedUpdate` | Ages zones; runs the `M/O/G/E/P/D/R` interpreter when `lifespan_mins` elapses. `when_desert` checks player occupancy by room `num` in `[bot, top]`. |
-| `tick_item_timers`, `apply_night_darkness` | `FixedUpdate` (after `maintain_room_occupants`) | Both read the engine's D-42 world clock (`TimeOfDay`), which `StdlibPlugin` derives from the wall-anchored `WorldClock` at the cadence `content/stdlib.time.yaml` authors (Circle's 75 real s per MUD hour, so `seconds_per_real_second: 48`). `TbaHourTicker` turns the clock into whole MUD hours for item decay; `apply_night_darkness` mirrors Circle's `room_is_dark` onto authored `outdoor` rooms' runtime `RoomState.flags[Dark]` using the `Night` phase (hours 22..=4), and never touches an authored `dark` room. The clock is a pure function of wall time, so a restart resumes at the correct in-world instant. |
-| `auto_engage_system`, `npc_combatant_system`, `helper_system`, `pursuit_system` | `FixedUpdate` (after `maintain_room_occupants`) | Room-local aggro; alignment ±350 gating; Memory/Sentinel/StayZone/Helper. A player the observer cannot perceive through the engine `Concealment`/`Perception` seam (fed by the pack's `TbaHidden`/`TbaSneaking` sync; see §8) is skipped (`CAN_SEE`-style stealth). |
+| `tick_item_timers`, `apply_night_darkness` | `FixedUpdate` | Both read the engine's D-42 world clock (`TimeOfDay`), which `StdlibPlugin` derives from the wall-anchored `WorldClock` at the cadence `content/stdlib.time.yaml` authors (Circle's 75 real s per MUD hour, so `seconds_per_real_second: 48`). `TbaHourTicker` turns the clock into whole MUD hours for item decay; `apply_night_darkness` mirrors Circle's `room_is_dark` onto authored `outdoor` rooms' runtime `RoomState.flags[Dark]` using the `Night` phase (hours 22..=4), and never touches an authored `dark` room. The clock is a pure function of wall time, so a restart resumes at the correct in-world instant. |
+| `auto_engage_system`, `npc_combatant_system`, `helper_system`, `pursuit_system` | `FixedUpdate` | Room-local aggro; alignment ±350 gating; Memory/Sentinel/StayZone/Helper. The room's `Occupants` relationship is current by construction. A player the observer cannot perceive through the engine `Concealment`/`Perception` seam (fed by the pack's `TbaHidden`/`TbaSneaking` sync; see §8) is skipped (`CAN_SEE`-style stealth). |
 | `handle_mail_commands`, `ensure_mailboxes`, `seed_player_mail` | `Update`, `BridgeSet::Game` (after `route_commands`) | The postmaster's `check`/`receive`/`mail <name>` over the stdlib `Mailbox`; `compose_mail_input` consumes the subject/body lines in `PreRoute` before the DG gate. `mail`/`check`/`receive` are declared in `stdlib.verbs`. |
 | `handle_board_commands`, `intercept_board_look`, `compose_board_input` | `Update`, `BridgeSet::Game` / `CommandSet::PreRoute` | Circle's bulletin boards over stdlib `BoardPosts`: `look/examine`/`read`/`write`/`remove`, with the post body composed before the DG gate. `stdlib.boards.yaml` maps the seven Circle board vnums. |
 | `handle_bank_commands`, `ensure_bank_account` | `Update`, `BridgeSet::Game` | The bank/ATM `balance`/`deposit`/`withdraw` over `TbaGold` + `TbaBank`; the bank is an item in the nine Circle bank vnums. |
@@ -284,7 +284,7 @@ reason the item count is one higher than the source object count.
 | `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker). `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
-| `follow_system` | `FixedUpdate` (after `maintain_room_occupants`) | Drags a follower into the leader's new room only when the follower was standing in the leader's previous room, so a follower who wandered off is never teleported. |
+| `follow_system` | `FixedUpdate` | Drags a follower into the leader's new room only when the follower was standing in the leader's previous room, so a follower who wandered off is never teleported. A move is an `insert(Location { room })`, so the destination's `Occupants` is updated by the relationship hook. |
 | `dg::with_host` | called from the intake systems | The single DG entry point. It ensures entity ids, attaches prototype triggers in attachment order, fires `load` for each new mob/object, runs the caller's `EcsHost` closure, then — when the VM goes idle — sweeps script-extracted characters and mirrors player globals into `TbaTriggerVars`. |
 | `DgIntake::CommandGate` (`command_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The `command` triggers (world → mob → object). A non-zero return marks the command handled; `fold_handled` copies that into the engine's `HandledCommands`. |
 | `DgIntake::PreCommit` (`precommit`, `items_intake`, `cast_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The triggers that can refuse an action: `leave`, `door`, `get`, `drop`, `give`, `receive`, `bribe`, `wear`, `remove`, `consume`, `cast`. A refusal marks the command handled. |
@@ -394,9 +394,10 @@ These are recorded, not silent:
   not identical to the C's sequence.
 - **Mail, boards and rent** are built on the MIB stdlib services (#37). The
   **friends list** is not: it is MIB D-07 and is tracked in #38.
-- The stdlib `look` darkness check reads `Room::tags` rather than
-  `Room::effective_flags`, so a night-written `RoomState.flags[Dark]` override
-  persists and is the runtime authority but is not yet what `look` consults.
+- The stdlib `look`/`Scene` darkness checks read `Room::effective_flags`, so a
+  night-written `RoomState.flags[Dark]` override (this pack's
+  `apply_night_darkness`) is both the persisted runtime authority and what the
+  renderer consults.
 - **Combat skills** are implemented as pack gameplay (issue #25):
   `backstab` (thief, level 3, piercing weapon), `kick` (warrior, level 1),
   `bash` (warrior, level 12), `rescue` (warrior, level 3), `assist` and

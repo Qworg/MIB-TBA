@@ -8,11 +8,11 @@ use bevy::ecs::system::SystemState;
 use mib_core::prelude::*;
 use mib_persist::prelude::DocKind;
 use mib_stdlib::prelude::{
-    CarriedBy, Concealment, ContainedBy, Container, Discovered, Exits, GroundItem, Item, ItemId,
-    ItemQuery, Location, Npc, NpcBehaviors, NpcId, NpcIndex, NpcKey, OnlinePlayers,
-    PendingBundleRestore, Perception, Player, QuestEvent, Room, RoomId, SaveId, SaveKind,
-    VisibilityPolicy, find_autonomy_def, find_item_def, find_npc_def, next_item_save_id,
-    spawn_npc_with_autonomy,
+    CarriedBy, Concealment, ContainedBy, Container, ContainerContents, Dead, Discovered, Exits,
+    GroundItem, Item, ItemId, ItemQuery, Location, Npc, NpcBehaviors, NpcId, NpcIndex, NpcKey,
+    OnlinePlayers, PendingBundleRestore, Perception, Player, QuestEvent, Room, RoomId, RoomState,
+    SaveId, SaveKind, VisibilityPolicy, find_autonomy_def, find_item_def, find_npc_def,
+    next_item_save_id, spawn_npc_with_autonomy,
 };
 
 use crate::combat::{
@@ -119,6 +119,7 @@ pub(super) fn read_object(world: &mut World, vnum: i32) -> Option<Entity> {
             description: def.description.clone(),
             value: def.value,
             tags: def.tags.clone(),
+            quantity: 1,
         },
         save_id,
         SaveKind(DocKind::Item),
@@ -126,7 +127,6 @@ pub(super) fn read_object(world: &mut World, vnum: i32) -> Option<Entity> {
     if let Some(container) = &def.container {
         entity.insert(Container {
             capacity: container.capacity,
-            contents: Vec::new(),
         });
     }
     let item = entity.id();
@@ -145,10 +145,10 @@ pub(super) fn lift_item(world: &mut World, item: Entity) {
         sync_equipment_save(world, holder);
     }
     if let Some(parent) = world.get::<ContainedBy>(item).map(|inside| inside.0)
-        && let Some(mut container) = world.get_mut::<Container>(parent)
-        && container.contents.contains(&item)
+        && world.get::<Container>(parent).is_some()
     {
-        container.contents.retain(|held| *held != item);
+        // Removing `ContainedBy` below updates the container's
+        // `ContainerContents` relationship target; there is no list to edit.
     }
     if let Ok(mut entity) = world.get_entity_mut(item) {
         entity.remove::<(Location, GroundItem, CarriedBy, ContainedBy)>();
@@ -229,11 +229,6 @@ pub(super) fn obj_to_obj(world: &mut World, obj: Entity, container: Entity) -> b
     }
     lift_item(world, obj);
     world.entity_mut(obj).insert(ContainedBy(container));
-    if let Some(mut holder) = world.get_mut::<Container>(container)
-        && !holder.contents.contains(&obj)
-    {
-        holder.contents.push(obj);
-    }
     true
 }
 
@@ -386,7 +381,8 @@ type Scene<'w, 's> = (
     MessageWriter<'w, OutputEvent>,
     Query<'w, 's, &'static Connection>,
     Query<'w, 's, (&'static Room, &'static Exits)>,
-    Query<'w, 's, (Entity, &'static Player, &'static Location)>,
+    Query<'w, 's, &'static RoomState>,
+    Query<'w, 's, (Entity, &'static Player, &'static Location, Has<Dead>)>,
     Query<'w, 's, (Entity, &'static Npc, &'static Location)>,
     Query<'w, 's, &'static Concealment>,
     Query<'w, 's, &'static Perception>,
@@ -409,6 +405,7 @@ fn show_room(world: &mut World, player: Entity, room: Entity) {
         mut output,
         connections,
         rooms,
+        states,
         players,
         npcs,
         concealment,
@@ -430,6 +427,7 @@ fn show_room(world: &mut World, player: Entity, room: Entity) {
         player,
         room,
         &rooms,
+        &states,
         &players,
         &npcs,
         &concealment,
@@ -557,24 +555,23 @@ pub(super) fn overwrite_obj(world: &mut World, obj: Entity, from: Entity) {
         .filter(|timer| *timer > 0)
         .map(|remaining| TbaItemTimer { remaining });
     let held = world
-        .get::<Container>(obj)
-        .map(|container| container.contents.clone());
+        .get::<ContainerContents>(obj)
+        .is_some_and(|contents| !contents.entities().is_empty());
     let mut entity = world.entity_mut(obj);
     entity.insert(item);
     // `memcpy(obj, &tmpobj, ...)` replaces the whole object: a script's
     // per-instance changes do not carry over.
     entity.remove::<DgObjOverride>();
-    match (capacity, held) {
-        (Some(capacity), held) => {
-            entity.insert(Container {
-                capacity,
-                contents: held.unwrap_or_default(),
-            });
+    match capacity {
+        Some(capacity) => {
+            // The destination's `ContainerContents` is the children's
+            // `ContainedBy` relationship target, so it is untouched here.
+            entity.insert(Container { capacity });
         }
-        (None, Some(held)) if held.is_empty() => {
+        None if !held => {
             entity.remove::<Container>();
         }
-        (None, _) => {}
+        None => {}
     }
     match timer {
         Some(timer) => {

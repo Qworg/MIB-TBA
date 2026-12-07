@@ -130,6 +130,7 @@ fn spawn_item(app: &mut App, owner: Entity, save_id: &str, def_id: &str, name: &
                 description: String::new(),
                 value: None,
                 tags: Vec::new(),
+                quantity: 1,
             },
             CarriedBy(owner),
             SaveId::new(save_id),

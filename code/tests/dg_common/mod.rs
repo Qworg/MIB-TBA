@@ -128,6 +128,7 @@ fn item_bundle(vnum: u32, name: &str) -> Item {
         description: String::new(),
         value: None,
         tags: Vec::new(),
+        quantity: 1,
     }
 }
 

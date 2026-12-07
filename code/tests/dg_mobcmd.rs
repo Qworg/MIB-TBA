@@ -151,21 +151,16 @@ fn target_of(app: &App, who: Entity) -> Option<Entity> {
 fn container(app: &mut App, room: Entity, vnum: u32, name: &str) -> Entity {
     define_item(app, vnum, TbaItemKind::Container, &[], &[name]);
     let chest = item_on_ground(app, room, vnum, name);
-    app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: Vec::new(),
-    });
+    app.world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     chest
 }
 
 fn put_inside(app: &mut App, chest: Entity, vnum: u32, name: &str) -> Entity {
-    let item = item_inside(app, chest, vnum, name);
-    app.world_mut()
-        .get_mut::<Container>(chest)
-        .unwrap()
-        .contents
-        .push(item);
-    item
+    // `item_inside` inserts `ContainedBy`, which is the container's
+    // `ContainerContents` relationship target.
+    item_inside(app, chest, vnum, name)
 }
 
 fn social(
@@ -903,10 +898,8 @@ fn get_from_a_container_and_put_into_one() {
     assert!(
         s.app
             .world()
-            .get::<Container>(chest)
-            .unwrap()
-            .contents
-            .is_empty(),
+            .get::<ContainerContents>(chest)
+            .is_none_or(|contents| contents.entities().is_empty()),
         "the container forgets it"
     );
     assert_eq!(texts(&mut s.app), ["Guard gets a ring from chest."]);
@@ -917,8 +910,11 @@ fn get_from_a_container_and_put_into_one() {
         Some(chest)
     );
     assert_eq!(
-        s.app.world().get::<Container>(chest).unwrap().contents,
-        vec![ring]
+        s.app
+            .world()
+            .get::<ContainerContents>(chest)
+            .map(ContainerContents::entities),
+        Some(&[ring][..])
     );
     assert_eq!(texts(&mut s.app), ["Guard puts a ring in chest."]);
     cmd(&mut s.app, s.guard_id, "put ring chest");
@@ -2902,10 +2898,10 @@ fn the_pack_cannot_model_are_counted_for_flight_water_and_closed_containers() {
         .unwrap()
         .values = [10, 1 | 4, 0, 0];
     let chest = item_on_ground(&mut s.app, s.room, 31, "a chest");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: Vec::new(),
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     cmd(&mut s.app, s.guard_id, "get all chest");
     assert_eq!(count_of(&s.app, "mobcmd.container_closed"), 1);
     cmd(&mut s.app, s.guard_id, "bandage");

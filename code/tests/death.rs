@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use mib_core::prelude::*;
 use mib_protocol::prelude::FormattedText;
 use mib_stdlib::content::{RoomTag, Sector};
+use mib_stdlib::death::{TeleportPlayer, apply_teleports};
 use mib_stdlib::prelude::*;
 use mib_tba::prelude::*;
 use smol_str::SmolStr;
@@ -53,6 +54,7 @@ fn death_penalty_gold_moves_into_the_corpse() {
     let mut app = App::new();
     app.init_resource::<VisibilityPolicy>();
     app.add_message::<PlayerDefeated>();
+    app.add_message::<TeleportPlayer>();
     app.add_message::<OutputEvent>();
 
     let start = app
@@ -71,6 +73,12 @@ fn death_penalty_gold_moves_into_the_corpse() {
         classes: BTreeMap::from([(SmolStr::new("warrior"), default_class())]),
         ..TbaContent::default()
     });
+    // D-39: the default respawn is delayed; this suite asserts the instant
+    // path, so pin the operator override to zero.
+    app.insert_resource(DeathConfig {
+        respawn_delay_secs: Some(0),
+        penalties: None,
+    });
 
     let player = app
         .world_mut()
@@ -86,6 +94,10 @@ fn death_penalty_gold_moves_into_the_corpse() {
                 xp: 2400,
             },
             TbaGold(41),
+            // The genre's damage path marks a defeated player `AwaitingRespawn`
+            // before it emits `PlayerDefeated`; the stdlib corpse pass only
+            // handles a player carrying that marker (D-39).
+            AwaitingRespawn,
         ))
         .id();
 
@@ -99,6 +111,7 @@ fn death_penalty_gold_moves_into_the_corpse() {
         (
             apply_death_penalty,
             handle_player_death,
+            apply_teleports,
             credit_gold_pickups,
         )
             .chain(),
@@ -157,18 +170,19 @@ fn get_gold(
     items: ItemQuery<'_, '_>,
     containers: ContainerQuery<'_, '_>,
     mut commands: Commands,
-    mut events: MessageWriter<QuestEvent>,
     mut output: MessageWriter<OutputEvent>,
 ) {
+    let Ok((_, location)) = players.get(getter.0) else {
+        return;
+    };
     handle_get(
         getter.0,
+        location.room,
         "gold",
         None,
-        &players,
         &items,
         &containers,
         &mut commands,
-        &mut events,
         &mut output,
     );
 }
@@ -201,6 +215,7 @@ fn getting_a_gold_item_credits_the_purse_and_removes_the_item() {
                 description: GOLD_ITEM_DESCRIPTION.to_owned(),
                 value: Some(37),
                 tags: Vec::new(),
+                quantity: 1,
             },
             Location { room },
         ))

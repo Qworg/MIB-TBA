@@ -12,17 +12,17 @@
 //! - `Sentinel` never leaves the room it spawned in and `StayZone` never
 //!   leaves its zone, both enforced by [`pursuit_system`].
 //!
-//! All four systems share `RoomOccupants` and run on `FixedUpdate`, after the
-//! stdlib spatial index is maintained. Player commands (the explicit
-//! `attack`/`flee` seam) live in [`super::commands`].
+//! All four systems read the room's `Occupants` relationship and run on
+//! `FixedUpdate`. Player commands (the explicit `attack`/`flee` seam) live in
+//! [`super::commands`].
 
 use std::collections::HashSet;
 
 use mib_core::prelude::*;
 use mib_protocol::prelude::{OutboundPayload, TextChannel};
 use mib_stdlib::prelude::{
-    Concealment, Exits, Location, Npc, NpcKey, Perception, Player, Room, RoomOccupants,
-    VisibilityPolicy, visible_to,
+    Concealment, Exits, Location, Npc, NpcKey, Occupants, Perception, Player, Room,
+    VisibilityPolicy, occupants_of, visible_to,
 };
 
 use crate::content::{NpcBehaviour, Position};
@@ -80,7 +80,7 @@ fn has(behaviour: &[NpcBehaviour], flag: NpcBehaviour) -> bool {
 /// becomes `Some` and the later rooms skip it.
 #[allow(clippy::type_complexity)]
 pub fn auto_engage_system(
-    occupants: Res<RoomOccupants>,
+    occupants: Query<&Occupants>,
     mut queries: ParamSet<(
         Query<
             (
@@ -136,7 +136,7 @@ pub fn auto_engage_system(
         if !*alive {
             continue;
         }
-        for &occupant in occupants.occupants(*room) {
+        for &occupant in occupants_of(&occupants, *room) {
             if occupant == *player {
                 continue;
             }
@@ -212,7 +212,7 @@ pub fn auto_engage_system(
 /// read and write views of `TbaCombatant`.
 #[allow(clippy::type_complexity)]
 pub fn helper_system(
-    occupants: Res<RoomOccupants>,
+    occupants: Query<&Occupants>,
     mobs: Query<(Entity, &Location, Option<&NpcKey>), Without<Player>>,
     mut combatants: ParamSet<(Query<&TbaCombatant>, Query<&mut TbaCombatant>)>,
     content: Option<Res<TbaContent>>,
@@ -235,8 +235,7 @@ pub fn helper_system(
             if own.target.is_some() || own.position != Position::Standing || !own.is_alive() {
                 continue;
             }
-            let ally_target = occupants
-                .occupants(location.room)
+            let ally_target = occupants_of(&occupants, location.room)
                 .iter()
                 .find_map(|&other| {
                     if other == entity || !mobs.contains(other) {

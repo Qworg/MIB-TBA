@@ -82,8 +82,8 @@ use bevy::ecs::system::SystemParam;
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    DoorState, Doors, Location, Npc, NpcId, NpcKey, Player, PlayerDefeated, Room, RoomOccupants,
-    RoomState, RoomTag, Session, SessionState,
+    DoorState, Doors, Location, Npc, NpcId, NpcKey, Occupants, Player, PlayerDefeated, Room,
+    RoomState, RoomTag, Session, SessionState, occupants_of,
 };
 
 use crate::combat::commands::{
@@ -418,7 +418,7 @@ pub struct SkillQueries<'w, 's> {
     pub doors: Query<'w, 's, &'static Doors>,
     pub following: Query<'w, 's, &'static TbaFollowing>,
     pub keys: Query<'w, 's, &'static NpcKey>,
-    pub occupants: Res<'w, RoomOccupants>,
+    pub occupants: Query<'w, 's, &'static Occupants>,
     pub rooms: Query<'w, 's, (&'static Room, &'static RoomState)>,
     pub wielded: Query<'w, 's, &'static WieldedWeapon>,
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
@@ -889,19 +889,18 @@ pub fn handle_skill_commands(
                     continue;
                 };
                 // Whoever in the room is fighting the ally.
-                let attacker = queries
-                    .occupants
-                    .occupants(room)
-                    .iter()
-                    .copied()
-                    .find(|&other| {
-                        other != ally
-                            && combatants
-                                .get_mut(other)
-                                .ok()
-                                .and_then(|c| c.target)
-                                .is_some_and(|target| target == ally)
-                    });
+                let attacker =
+                    occupants_of(&queries.occupants, room)
+                        .iter()
+                        .copied()
+                        .find(|&other| {
+                            other != ally
+                                && combatants
+                                    .get_mut(other)
+                                    .ok()
+                                    .and_then(|c| c.target)
+                                    .is_some_and(|target| target == ally)
+                        });
                 let Some(attacker) = attacker else {
                     deny(
                         &mut output,
@@ -1000,9 +999,7 @@ pub fn handle_skill_commands(
                     .and_then(|c| c.target)
                     .or_else(|| {
                         entity_room(session, &queries.players, &queries.npcs).and_then(|room| {
-                            queries
-                                .occupants
-                                .occupants(room)
+                            occupants_of(&queries.occupants, room)
                                 .iter()
                                 .copied()
                                 .find(|&other| {

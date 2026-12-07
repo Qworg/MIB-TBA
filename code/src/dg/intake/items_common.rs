@@ -2,11 +2,13 @@
 //! the engine's own item matching (mirrored, so a trigger sees the object the
 //! engine will act on), and text delivery.
 
+use std::collections::HashMap;
+
 use dg_vm::{Uid, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, Concealment, ContainedBy, Container, Item, Location, Perceiver, Perception, Player,
-    perceive,
+    CarriedBy, Concealment, ContainedBy, Container, Inventory, Item, Location, Occupants,
+    Perceiver, Perception, Player, perceive,
 };
 
 use crate::dg::host::EcsHost;
@@ -254,16 +256,21 @@ struct Row {
 }
 
 /// The engine's item commands (`get`, `drop`, `put`) and the pack's `equip`
-/// find things by walking a query over every item in the order the ECS
-/// yields them. This view walks the same query in the same order and applies
-/// the same rules (`mib_stdlib::items`), so what a trigger is told about is
-/// what the command then moves.
+/// resolve a typed name against the relationship index: a holder's
+/// [`Inventory`], a room's [`Occupants`], a container's `ContainerContents`.
+/// Ordinals therefore count in **arrival order**, not in whatever order the
+/// ECS yields an item query. This view snapshots the rows for the predicates and
+/// reads the order from the same index the handler will move the item in, so a
+/// trigger is told about exactly the object the command then acts on.
 pub struct EngineView {
     rows: Vec<Row>,
+    index: HashMap<Entity, usize>,
+    inventories: HashMap<Entity, Vec<Entity>>,
+    occupants: HashMap<Entity, Vec<Entity>>,
 }
 
 impl EngineView {
-    /// Snapshot every item.
+    /// Snapshot every item and the two index relationships that give it order.
     pub fn new(world: &mut World) -> Self {
         let mut query = world.query::<(
             Entity,
@@ -286,32 +293,60 @@ impl EngineView {
         for row in &mut rows {
             row.container = world.get::<Container>(row.entity).is_some();
         }
-        Self { rows }
+        let index: HashMap<Entity, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(position, row)| (row.entity, position))
+            .collect();
+
+        let mut inventories = HashMap::new();
+        let mut inventory_query = world.query::<(Entity, &Inventory)>();
+        for (holder, inventory) in inventory_query.iter(world) {
+            inventories.insert(holder, inventory.entities().to_vec());
+        }
+        let mut occupants = HashMap::new();
+        let mut occupancy_query = world.query::<(Entity, &Occupants)>();
+        for (room, occupancy) in occupancy_query.iter(world) {
+            occupants.insert(room, occupancy.entities().to_vec());
+        }
+
+        Self {
+            rows,
+            index,
+            inventories,
+            occupants,
+        }
     }
 
     /// `find_carried`: a carried item (worn or not) the typed name matches.
     pub fn carried(&self, actor: Entity, typed: &str) -> Option<Entity> {
-        self.nth(typed, |row| row.carried_by == Some(actor))
+        self.ordered(self.inventory_of(actor), typed, |row| {
+            row.carried_by == Some(actor)
+        })
     }
 
     /// `ch->carrying`: a carried item the actor does not wear, which is all
     /// the C's `get_obj_in_list_vis(ch, name, ch->carrying)` looks at.
     pub fn carried_unworn(&self, actor: Entity, typed: &str, worn: &[Entity]) -> Option<Entity> {
-        self.nth(typed, |row| {
+        self.ordered(self.inventory_of(actor), typed, |row| {
             row.carried_by == Some(actor) && !worn.contains(&row.entity)
         })
     }
 
     /// `find_ground`: an item lying in `room`.
     pub fn ground(&self, room: Entity, typed: &str) -> Option<Entity> {
-        self.nth(typed, |row| {
+        self.ordered(self.occupants_of(room), typed, |row| {
             row.carried_by.is_none() && !row.contained && row.room == Some(room)
         })
     }
 
     /// `find_container`: a container carried by `actor` or lying in `room`.
+    /// Carried containers come first, as `find_container` scans `ch->carrying`
+    /// before the room.
     pub fn container(&self, actor: Entity, room: Entity, typed: &str) -> Option<Entity> {
-        self.nth(typed, |row| {
+        let mut order = self.inventory_of(actor).to_vec();
+        order.extend_from_slice(self.occupants_of(room));
+        self.ordered(&order, typed, |row| {
             !row.contained
                 && row.container
                 && (row.carried_by == Some(actor)
@@ -319,28 +354,46 @@ impl EngineView {
         })
     }
 
-    /// The matching entry of a container's contents, in its own order.
+    /// The matching entry of a container's contents, in the container's own
+    /// `ContainerContents` order.
     pub fn in_contents(&self, contents: &[Entity], typed: &str) -> Option<Entity> {
-        let selector = TargetSelector::parse(typed);
-        contents
-            .iter()
-            .copied()
-            .filter(|entity| {
-                self.rows
-                    .iter()
-                    .find(|row| row.entity == *entity)
-                    .is_some_and(|row| name_matches(&selector.keyword, &row.name))
-            })
-            .nth(selector.ordinal.saturating_sub(1))
+        self.ordered(contents, typed, |_| true)
     }
 
-    fn nth(&self, typed: &str, mut eligible: impl FnMut(&Row) -> bool) -> Option<Entity> {
+    fn inventory_of(&self, holder: Entity) -> &[Entity] {
+        self.inventories
+            .get(&holder)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn occupants_of(&self, room: Entity) -> &[Entity] {
+        self.occupants.get(&room).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The `ordinal`-th matching entity, counting in `order` (arrival order).
+    fn ordered(
+        &self,
+        order: &[Entity],
+        typed: &str,
+        mut eligible: impl FnMut(&Row) -> bool,
+    ) -> Option<Entity> {
         let selector = TargetSelector::parse(typed);
-        self.rows
-            .iter()
-            .filter(|row| eligible(row) && name_matches(&selector.keyword, &row.name))
-            .nth(selector.ordinal.saturating_sub(1))
-            .map(|row| row.entity)
+        let mut seen = 0usize;
+        for entity in order {
+            let Some(&position) = self.index.get(entity) else {
+                continue;
+            };
+            let row = &self.rows[position];
+            if !eligible(row) || !name_matches(&selector.keyword, &row.name) {
+                continue;
+            }
+            seen += 1;
+            if seen == selector.ordinal.max(1) {
+                return Some(row.entity);
+            }
+        }
+        None
     }
 }
 

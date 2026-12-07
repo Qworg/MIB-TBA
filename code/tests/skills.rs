@@ -131,7 +131,6 @@ fn test_app(content: TbaContent) -> App {
     let mut app = App::new();
     app.insert_resource(content);
     app.insert_resource(TbaRng::from_seed(SEED));
-    app.init_resource::<RoomOccupants>();
     app.init_resource::<VisibilityPolicy>();
     app.add_message::<OutputEvent>();
     app.add_message::<CommandReceived>();
@@ -145,17 +144,13 @@ fn test_app(content: TbaContent) -> App {
             // state both before the consumers (a direct `TbaHidden` insert)
             // and after the command handlers (a `hide` this frame).
             sync_concealment,
-            maintain_room_occupants,
             handle_combat_commands,
             handle_skill_commands,
             sync_concealment,
         )
             .chain(),
     );
-    app.add_systems(
-        FixedUpdate,
-        (maintain_room_occupants, auto_engage_system).chain(),
-    );
+    app.add_systems(FixedUpdate, auto_engage_system);
     app
 }
 

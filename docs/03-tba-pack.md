@@ -170,7 +170,7 @@ pub struct ZoneState {
 Runs on `FixedUpdate`:
 1. Increment `age_mins` by fixed tick elapsed time.
 2. If `age_mins >= lifespan_mins`:
-   - If `reset_mode == WhenDesert`: Check `RoomOccupants` for all rooms between `bot` and `top`. If any player is present, defer reset.
+   - If `reset_mode == WhenDesert`: Check each room's `Occupants` relationship for all rooms between `bot` and `top`. If any player is present, defer reset.
    - If ready to reset, execute commands sequentially:
      - Track `last_mob_entity: Option<Entity>`.
      - `PlaceMob`: Check total living instances of `mob` in world. If $< max$, spawn mob via stdlib's `spawn_npc`, set `last_mob_entity = Some(entity)`. Otherwise set `None`.
@@ -218,17 +218,17 @@ pub enum Position {
 ```
 
 ### 4.2 Auto-Engage Aggro System (TBA-E05)
-Using stdlib's `RoomOccupants` spatial index:
+Using each room's `Occupants` relationship (Bevy's reverse side of `Location`, so it is always current):
 ```rust
 pub fn auto_engage_system(
-    room_occupants: Res<RoomOccupants>,
+    occupants: Query<&Occupants>,
     players_query: Query<(Entity, &Location), With<Player>>,
     mut mobs_query: Query<(Entity, &mut TbaCombatant, &TbaNpcStats)>,
     mut commands: Commands,
 ) {
     // Only query rooms containing active players:
     for (player_entity, player_loc) in &players_query {
-        let occupants = room_occupants.occupants(player_loc.0);
+        let occupants = occupants_of(&occupants, player_loc.room);
         for &occupant in occupants {
             if let Ok((mob_entity, mut combatant, stats)) = mobs_query.get_mut(occupant) {
                 if combatant.target.is_some() || combatant.position != Position::Standing {

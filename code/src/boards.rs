@@ -386,6 +386,7 @@ mod tests {
                     description: "A board.".to_owned(),
                     value: None,
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 BoardPosts::default(),
                 Location { room },

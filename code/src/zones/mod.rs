@@ -17,7 +17,7 @@
 use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{
-    DoorState, Item, ItemId, Location, NpcId, NpcKey, Player, Room, RoomIndex, RoomOccupants,
+    DoorState, Item, ItemId, Location, NpcId, NpcKey, Occupants, Player, Room, RoomIndex,
     RoomState, find_item_def, spawn_item_carried_by_entity, spawn_item_in_container,
     spawn_item_in_room, spawn_npc_from_content,
 };
@@ -113,14 +113,13 @@ fn zone_occupied(world: &mut World, def: &ZoneDef) -> bool {
             .map(|(entity, _)| entity)
             .collect()
     };
-    let Some(occupants) = world.get_resource::<RoomOccupants>() else {
-        return false;
-    };
     rooms.iter().any(|&room| {
-        occupants
-            .occupants(room)
-            .iter()
-            .any(|&occupant| world.get::<Player>(occupant).is_some())
+        world.get::<Occupants>(room).is_some_and(|occupants| {
+            occupants
+                .entities()
+                .iter()
+                .any(|&occupant| world.get::<Player>(occupant).is_some())
+        })
     })
 }
 

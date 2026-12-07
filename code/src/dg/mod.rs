@@ -191,7 +191,6 @@ pub fn register_runtime(app: &mut App) {
             .chain()
             .after(zone_reset_system)
             .after(tick_item_timers)
-            .after(mib_stdlib::prelude::maintain_room_occupants)
             .after(crate::party::cleanup_parties_on_logout)
             .before(mib_stdlib::prelude::SaveSet),
     );

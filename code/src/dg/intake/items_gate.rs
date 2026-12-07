@@ -17,7 +17,8 @@ use dg_vm::dispatch::{drop_otrigger, drop_wtrigger, get_otrigger, remove_otrigge
 use dg_vm::{Uid, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, Container, GroundItem, Item, Location, Player, QuestEvent,
+    CarriedBy, ContainedBy, Container, ContainerContents, GroundItem, Item, Location, Player,
+    QuestEvent,
 };
 
 use super::common::{EngineView, prompt, tell};
@@ -73,17 +74,11 @@ fn notice(world: &mut World, session: Entity, message: String) {
 
 // -- moving an object ----------------------------------------------------------------
 
-/// Take an object out of the container that holds it.
+/// Take an object out of the container that holds it: dropping `ContainedBy`
+/// updates the container's `ContainerContents` relationship target.
 fn leave_container(world: &mut World, item: Entity) {
-    let Some(holder) = world.get::<ContainedBy>(item).map(|held| held.0) else {
-        return;
-    };
-    let Some(mut container) = world.get::<Container>(holder).cloned() else {
-        return;
-    };
-    container.contents.retain(|entity| *entity != item);
-    if let Ok(mut entity) = world.get_entity_mut(holder) {
-        entity.insert(container);
+    if let Ok(mut entity) = world.get_entity_mut(item) {
+        entity.remove::<ContainedBy>();
     }
 }
 
@@ -153,8 +148,8 @@ fn get(host: &mut EcsHost<'_>, actor: Entity, room: Entity, item: &str, from: Op
             };
             let Some(contents) = host
                 .world
-                .get::<Container>(container)
-                .map(|container| container.contents.clone())
+                .get::<ContainerContents>(container)
+                .map(|contents| contents.entities().to_vec())
             else {
                 prompt(host.world, actor);
                 return;
@@ -317,25 +312,22 @@ fn put(host: &mut EcsHost<'_>, actor: Entity, room: Entity, item: &str, into: &s
         );
     }
     // The script may have emptied or destroyed the container.
-    let Some(mut contents) = host.world.get::<Container>(container).cloned() else {
+    let Some(capacity) = host.world.get::<Container>(container).map(|c| c.capacity) else {
         prompt(host.world, actor);
         return;
     };
-    if contents.contents.len() as u64 >= u64::from(contents.capacity) {
+    let held = host
+        .world
+        .get::<ContainerContents>(container)
+        .map_or(0, |contents| contents.entities().len());
+    if held as u64 >= u64::from(capacity) {
         let name = item_name(host, container);
         deny(host.world, actor, format!("{name} can't hold any more."));
         return;
     }
     lift(host.world, target);
-    // `lift` may have rewritten this very container.
-    if let Some(current) = host.world.get::<Container>(container).cloned() {
-        contents = current;
-    }
-    contents.contents.retain(|entity| *entity != target);
-    contents.contents.push(target);
-    if let Ok(mut entity) = host.world.get_entity_mut(container) {
-        entity.insert(contents);
-    }
+    // `lift` removes any `ContainedBy`; inserting it here adds the item to the
+    // container's `ContainerContents` relationship target.
     if let Ok(mut entity) = host.world.get_entity_mut(target) {
         entity.insert(ContainedBy(container));
     }

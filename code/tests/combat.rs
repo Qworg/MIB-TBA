@@ -1,9 +1,9 @@
 //! TBA combat + aggro integration tests (TBA-E05 / E08 / E31).
 //!
 //! These drive the real systems against a small ECS app rather than the full
-//! pack boot: `StdlibPlugin`'s spatial index is exercised through
-//! `maintain_room_occupants`, while the TBA systems are wired exactly as
-//! [`TbaPlugin`] wires them. The required semantics are: player init, aggro
+//! pack boot: the room's `Occupants` relationship is exercised directly (Bevy
+//! maintains it from every `Location`), while the TBA systems are wired exactly
+//! as [`TbaPlugin`] wires them. The required semantics are: player init, aggro
 //! gating (alignment + memory), helper, the `attack`/`flee` commands, round
 //! damage/defeat, and Sentinel pursuit.
 //!
@@ -136,7 +136,6 @@ fn test_app(content: TbaContent) -> App {
     let mut app = App::new();
     app.insert_resource(content);
     app.insert_resource(TbaRng::from_seed(0xC0FFEE));
-    app.init_resource::<RoomOccupants>();
     app.init_resource::<VisibilityPolicy>();
     app.insert_resource(Time::<Fixed>::from_hz(10.0));
     app.add_message::<OutputEvent>();
@@ -158,7 +157,6 @@ fn test_app(content: TbaContent) -> App {
     app.add_systems(
         FixedUpdate,
         (
-            maintain_room_occupants,
             npc_combatant_system,
             auto_engage_system,
             helper_system,

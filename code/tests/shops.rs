@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use mib_content::prelude::{PackAsset, PackManifest, PackSection};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::*;
+use mib_tba::content::ShopDef as TbaShopDef;
 use mib_tba::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -57,7 +58,7 @@ fn content() -> TbaContent {
     ]);
     let shops = BTreeMap::from([(
         NpcId::from(SHOPKEEPER),
-        ShopDef {
+        TbaShopDef {
             buy_multiplier: 1.15,
             sell_multiplier: 0.5,
             // Buys weapons and armour only; the gem is deliberately unwanted.
@@ -84,6 +85,7 @@ fn stdlib_item(name: &str) -> ItemDef {
         name: name.to_owned(),
         description: format!("A test {name}."),
         value: Some(1),
+        quantity: 1,
         container: None,
         tags: Vec::new(),
     }
@@ -112,9 +114,11 @@ fn loaded() -> LoadedContent {
             content_root: "content".to_owned(),
             requires_mib: None,
             code: None,
+            publisher: None,
         },
         sections,
         section_files: BTreeMap::new(),
+        renames: BTreeMap::new(),
         root: PathBuf::from("/shop-test"),
     }])
 }

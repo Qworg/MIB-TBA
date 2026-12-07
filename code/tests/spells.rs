@@ -428,6 +428,7 @@ fn loaded() -> LoadedContent {
             name: "a waybread".to_owned(),
             description: "Some waybread has been put here.".to_owned(),
             value: Some(50),
+            quantity: 1,
             container: None,
             tags: vec![ItemTag::Food],
         },
@@ -447,9 +448,11 @@ fn loaded() -> LoadedContent {
             content_root: "content".to_owned(),
             requires_mib: None,
             code: None,
+            publisher: None,
         },
         sections,
         section_files: BTreeMap::new(),
+        renames: BTreeMap::new(),
         root: PathBuf::from("/spell-test"),
     }])
 }
@@ -1756,6 +1759,7 @@ fn identify_reports_the_items_values() {
             description: "A trinket.".to_owned(),
             value: Some(7),
             tags: Vec::new(),
+            quantity: 1,
         },
         CarriedBy(player),
     ));

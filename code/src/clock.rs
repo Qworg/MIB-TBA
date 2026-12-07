@@ -22,14 +22,11 @@
 //! Circle's pressure/sky/temperature model is not reproduced digit-for-digit —
 //! it is a weighted state per zone instead (recorded in `docs/runbook.md` §8).
 //!
-//! ## Known limit
+//! ## Night darkness
 //!
-//! * The stdlib `look` darkness check reads [`Room::tags`] directly rather than
-//!   [`Room::effective_flags`](mib_stdlib::prelude::Room::effective_flags), so
-//!   the night override is the persisted runtime authority but is not yet
-//!   consulted by that particular code path (the stdlib is the engine checkout
-//!   and is out of scope here). The override still round-trips through
-//!   `DocKind::RoomState` and is what a future `look` should read.
+//! The stdlib `look`/`Scene` darkness checks read [`Room::effective_flags`], so
+//! the override this module writes is what the renderer consults; it also
+//! round-trips through `DocKind::RoomState`.
 //!
 //! ## Persistence
 //!

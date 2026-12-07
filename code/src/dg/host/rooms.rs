@@ -89,7 +89,13 @@ fn room_bit(tag: RoomTag) -> Option<usize> {
         RoomTag::Tunnel => 8,
         RoomTag::Private => 9,
         RoomTag::Godroom => 10,
-        RoomTag::Safe | RoomTag::NoRecall | RoomTag::Outdoor | RoomTag::StartRoom => return None,
+        RoomTag::Safe
+        | RoomTag::NoRecall
+        | RoomTag::Outdoor
+        | RoomTag::StartRoom
+        | RoomTag::Recall => {
+            return None;
+        }
     })
 }
 

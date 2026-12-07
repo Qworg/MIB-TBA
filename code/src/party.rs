@@ -608,26 +608,25 @@ pub fn handle_party_commands(
 /// the leader just was (`follower.room == following.last_room`). A follower
 /// that wandered off is left where it is, and the anchor is updated to the
 /// leader's new room so a later move cannot teleport it across the world.
-#[allow(clippy::type_complexity)]
+///
+/// `Location` is a Bery relationship, so a move is an `insert` (the relationship
+/// hook updates the room's `Occupants`); an in-place write would leave it stale.
 pub fn follow_system(
-    mut locations: ParamSet<(
-        Query<(Entity, &Location), Changed<Location>>,
-        Query<(&mut Location, &mut TbaFollowing)>,
-    )>,
+    locations: Query<(Entity, &Location), Changed<Location>>,
+    mut followers: Query<(Entity, &Location, &mut TbaFollowing)>,
+    mut commands: Commands,
 ) {
     let changed: Vec<(Entity, Entity)> = locations
-        .p0()
         .iter()
         .map(|(entity, location)| (entity, location.room))
         .collect();
-    let mut followers = locations.p1();
     for (leader, room) in changed {
-        for (mut location, mut following) in &mut followers {
+        for (follower, location, mut following) in &mut followers {
             if following.leader != leader {
                 continue;
             }
             if location.room == following.last_room && location.room != room {
-                location.room = room;
+                commands.entity(follower).insert(Location { room });
             }
             following.last_room = room;
         }

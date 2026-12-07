@@ -20,7 +20,7 @@ use mib_core::prelude::*;
 use mib_persist::prelude::DocKind;
 use mib_stdlib::prelude::{
     CharacterCreated, CommandSet, ItemId, NpcId, PlayerDefeated, QuestEvent, SaveRegistry, SaveSet,
-    attach_pending_holders, handle_player_death, maintain_room_occupants, route_commands,
+    attach_pending_holders, handle_player_death, route_commands,
 };
 use smol_str::SmolStr;
 
@@ -422,9 +422,10 @@ impl Plugin for TbaPlugin {
 
         // World simulation on the fixed tick: reset zones (spawn NPCs), attach
         // and age object timers, give each NPC its vitals, then run room-local
-        // aggro. Ordered after the stdlib spatial index so `RoomOccupants` is
-        // current, and before the save pipeline so a timer that changed this
-        // tick is persisted with the tick that changed it.
+        // aggro. The room `Occupants` relationship is always current (Bevy
+        // maintains it on every `Location` change), so there is no index pass
+        // to order against. Ordered before the save pipeline so a timer that
+        // changed this tick is persisted with the tick that changed it.
         app.add_systems(
             FixedUpdate,
             (
@@ -442,7 +443,6 @@ impl Plugin for TbaPlugin {
                 crate::party::cleanup_parties_on_logout,
             )
                 .chain()
-                .after(maintain_room_occupants)
                 .before(SaveSet),
         );
     }

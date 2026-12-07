@@ -129,6 +129,7 @@ pub fn spawn_item(app: &mut App, room: Entity, item_id: &str) -> Entity {
                 description: String::new(),
                 value: None,
                 tags: Vec::new(),
+                quantity: 1,
             },
             Location { room },
         ))

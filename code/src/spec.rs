@@ -16,7 +16,7 @@ use dg_vm::{Uid, WorldHost};
 use mib_core::prelude::CommandReceived;
 use mib_protocol::command::{Command, ExitKey, PlayerInput, parse_line};
 use mib_stdlib::prelude::{
-    GroundItem, Item, Location, Npc, NpcId, NpcIndex, NpcKey, Player, Room, RoomOccupants,
+    GroundItem, Item, Location, Npc, NpcId, NpcIndex, NpcKey, Occupants, Player, Room,
 };
 
 use crate::combat::TbaRng;
@@ -100,25 +100,22 @@ fn find_castle_npc(host: &EcsHost<'_>, actor: Uid, vnum: i32) -> Option<Uid> {
         .and_then(|entity| host.uid(entity))
 }
 
-/// The characters standing in `room`, from the stdlib's occupancy index.
+/// The characters standing in `room`, from the engine's occupancy index.
 ///
 /// [`EcsHost::room_people`] scans **every** player and **every** NPC in the
 /// world and then sorts the result; the procedures only need the room's
-/// occupants. The stdlib's [`RoomOccupants`] index already has them, and it is
-/// maintained on the fixed tick — which is when the procedures run, after
-/// `maintain_room_occupants` — so it is current here.
+/// occupants. The room's [`Occupants`] relationship target already has them and
+/// is maintained by Bevy as every `Location` changes, so it is current here.
 ///
 /// The order is the pack's placement order (newest first, by [`DgOrder`]),
 /// the same order `room_people` produces, so a procedure that picks among
 /// the occupants still picks the same one.
 fn room_characters(host: &EcsHost<'_>, room: Entity) -> Vec<Uid> {
-    let Some(occupants) = host.world.get_resource::<RoomOccupants>() else {
-        // No index (a bare test app): fall back to the scan, so the result is
-        // the same either way.
-        return host.room_people(host.uid(room).unwrap_or(0));
+    let Some(occupants) = host.world.get::<Occupants>(room) else {
+        return Vec::new();
     };
     let mut present: Vec<(u64, Entity)> = occupants
-        .occupants(room)
+        .entities()
         .iter()
         .copied()
         .filter(|entity| {
@@ -140,18 +137,18 @@ fn room_characters(host: &EcsHost<'_>, room: Entity) -> Vec<Uid> {
         .collect()
 }
 
-/// The ground items lying in `room`, from the stdlib's occupancy index.
+/// The ground items lying in `room`, from the room's occupancy index.
 ///
 /// [`EcsHost::room_contents`] scans every ground item in the world; the
 /// index already knows the room's occupants, and ground items carry a
 /// `Location` like everyone else. The order is the pack's placement order
 /// (oldest first), the same order `room_contents` produces.
 fn room_ground_items(host: &EcsHost<'_>, room: Entity) -> Vec<Uid> {
-    let Some(occupants) = host.world.get_resource::<RoomOccupants>() else {
-        return host.room_contents(host.uid(room).unwrap_or(0));
+    let Some(occupants) = host.world.get::<Occupants>(room) else {
+        return Vec::new();
     };
     let mut lying: Vec<(u64, Entity)> = occupants
-        .occupants(room)
+        .entities()
         .iter()
         .copied()
         .filter(|entity| {
@@ -962,7 +959,6 @@ mod integration_tests {
     #[test]
     fn the_indexed_room_read_sees_the_same_occupants_as_the_scan() {
         let mut world = World::new();
-        world.insert_resource(RoomOccupants::default());
         let room = indexed_room(&mut world, 15000);
         let guard = world
             .spawn((
@@ -975,7 +971,7 @@ mod integration_tests {
                 combatant(Position::Standing, None),
             ))
             .id();
-        let other = world
+        let _other = world
             .spawn((
                 Npc {
                     name: "a ruffian".to_owned(),
@@ -986,16 +982,6 @@ mod integration_tests {
                 combatant(Position::Standing, None),
             ))
             .id();
-        // Populate the index the way the stdlib's `maintain_room_occupants` does.
-        let locations = [(guard, Location { room }), (other, Location { room })];
-        let mut occupants = world
-            .get_resource_mut::<RoomOccupants>()
-            .expect("the occupancy index");
-        occupants.rebuild(
-            locations
-                .iter()
-                .map(|(entity, location)| (*entity, location)),
-        );
 
         crate::dg::with_host(&mut world, |host| {
             let ch = host.uid(guard).expect("guard id");

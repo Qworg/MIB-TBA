@@ -240,9 +240,10 @@ pub fn detach_item(host: &mut EcsHost<'_>, obj: Entity) {
         }
     }
     if let Some(container) = host.world.get::<ContainedBy>(obj).map(|inside| inside.0)
-        && let Some(mut contents) = host.world.get_mut::<Container>(container)
+        && host.world.get::<Container>(container).is_some()
     {
-        contents.contents.retain(|entry| *entry != obj);
+        // Dropping `ContainedBy` below updates the container's relationship
+        // target; there is no contents list to edit.
     }
     host.world
         .entity_mut(obj)
@@ -281,42 +282,22 @@ pub fn obj_to_obj(host: &mut EcsHost<'_>, obj: Entity, cont: Entity) {
         return;
     }
     detach_item(host, obj);
-    let (capacity, mut contents) = host
-        .world
-        .get::<Container>(cont)
-        .map(|container| (container.capacity, container.contents.clone()))
-        .unwrap_or((u32::MAX, Vec::new()));
-    if !contents.contains(&obj) {
-        contents.push(obj);
-    }
-    host.world
-        .entity_mut(cont)
-        .insert(Container { capacity, contents });
     host.world.entity_mut(obj).insert(ContainedBy(cont));
     host.stamp_order(obj);
 }
 
-/// What a container holds: the items that point at it with `ContainedBy`
-/// (what the host's `obj_contains` reads) and those its `Container` lists.
+/// What a container holds: the items that point at it with `ContainedBy`, in
+/// the engine's placement order.
 pub fn contents_of(host: &EcsHost<'_>, cont: Entity) -> Vec<Entity> {
     use dg_vm::WorldHost;
-    let mut found: Vec<Entity> = host
-        .uid(cont)
+    host.uid(cont)
         .map(|uid| {
             host.obj_contains(uid)
                 .into_iter()
                 .filter_map(|inside| host.entity(inside))
                 .collect()
         })
-        .unwrap_or_default();
-    if let Some(container) = host.world.get::<Container>(cont) {
-        for inside in &container.contents {
-            if !found.contains(inside) && host.world.get_entity(*inside).is_ok() {
-                found.push(*inside);
-            }
-        }
-    }
-    found
+        .unwrap_or_default()
 }
 
 /// `extract_obj(obj)`: the item and everything inside it leave the game.
@@ -374,6 +355,7 @@ pub fn create_money_in_room(host: &mut EcsHost<'_>, room: Entity, amount: i64) -
                 description: money_description(amount),
                 value: Some(amount),
                 tags: Vec::new(),
+                quantity: 1,
             },
             Location { room },
             GroundItem { spawned_at },

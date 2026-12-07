@@ -55,13 +55,16 @@ fn engine_stand_in(
     items: ItemQuery,
     containers: ContainerQuery,
     mut commands: Commands,
-    mut events: MessageWriter<QuestEvent>,
     mut output: MessageWriter<OutputEvent>,
 ) {
     for msg in reader.read() {
         if handled.is_handled(msg.id) {
             continue;
         }
+        let Ok((_, location)) = players.get(msg.session) else {
+            continue;
+        };
+        let room = location.room;
         let command = match &msg.input {
             PlayerInput::Command(command) => Some(command.clone()),
             PlayerInput::RawLine(line) => parse_line(line).ok(),
@@ -69,21 +72,20 @@ fn engine_stand_in(
         match command {
             Some(Command::Get { item, from }) => handle_get(
                 msg.session,
+                room,
                 &item,
                 from.as_deref(),
-                &players,
                 &items,
                 &containers,
                 &mut commands,
-                &mut events,
                 &mut output,
             ),
             Some(Command::Drop { item }) => {
                 handle_drop(
                     msg.session,
+                    room,
                     &item,
                     0.0,
-                    &players,
                     &items,
                     &mut commands,
                     &mut output,
@@ -91,9 +93,9 @@ fn engine_stand_in(
             }
             Some(Command::Put { item, into }) => handle_put(
                 msg.session,
+                room,
                 &item,
                 &into,
-                &players,
                 &items,
                 &containers,
                 &mut commands,
@@ -260,10 +262,10 @@ fn get_from_a_container_asks_the_contained_object() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: vec![gem],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     obj_trigger(&mut s.app, 100, "g", 8, REFUSE);
 
     say(&mut s.app, s.alice, "get gem from chest");
@@ -277,12 +279,6 @@ fn get_from_a_container_asks_the_contained_object() {
     // Allowed: the engine takes it.
     attach(&mut s.app, "item:tba_item_8", &[]);
     let gem2 = item_inside(&mut s.app, chest, 9, "a red gem");
-    s.app
-        .world_mut()
-        .get_mut::<Container>(chest)
-        .unwrap()
-        .contents
-        .push(gem2);
     obj_trigger(&mut s.app, 101, "g", 9, ALLOW);
     say(&mut s.app, s.alice, "get red from chest");
     assert!(seen(&mut s.app, gem2, "actor").is_some());
@@ -390,10 +386,10 @@ fn a_cursed_object_is_refused_after_its_triggers() {
 fn put_asks_the_drop_trigger_of_the_object() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: vec![],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     let gem = item_carried(&mut s.app, s.alice, 8, "a green gem");
     obj_trigger(&mut s.app, 100, "h", 8, REFUSE);
 
@@ -1328,10 +1324,10 @@ fn the_object_that_was_asked_is_the_object_that_moves() {
     assert!(on_ground(&s.app, first));
 
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app.world_mut().entity_mut(bag).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
+    s.app
+        .world_mut()
+        .entity_mut(bag)
+        .insert(Container { capacity: 5 });
     let a = item_carried(&mut s.app, s.alice, 8, "a green gem");
     let b = item_carried(&mut s.app, s.alice, 9, "a green gem");
     obj_trigger(&mut s.app, 102, "h", 9, REFUSE);
@@ -1342,8 +1338,11 @@ fn the_object_that_was_asked_is_the_object_that_moves() {
     say(&mut s.app, s.alice, "put gem in bag");
     assert_eq!(s.app.world().get::<ContainedBy>(a).map(|c| c.0), Some(bag));
     assert_eq!(
-        s.app.world().get::<Container>(bag).unwrap().contents,
-        vec![a]
+        s.app
+            .world()
+            .get::<ContainerContents>(bag)
+            .map(ContainerContents::entities),
+        Some(&[a][..])
     );
 }
 
@@ -1394,10 +1393,10 @@ fn eat_counts_with_a_prefix() {
 fn put_takes_an_object_from_the_floor_through_its_triggers() {
     let mut s = scene();
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app.world_mut().entity_mut(bag).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
+    s.app
+        .world_mut()
+        .entity_mut(bag)
+        .insert(Container { capacity: 5 });
     let gem = item_on_ground(&mut s.app, s.temple, 8, "a green gem");
     obj_trigger(&mut s.app, 100, "g", 8, REFUSE);
     say(&mut s.app, s.alice, "put gem in bag");
@@ -1753,10 +1752,10 @@ fn typed(app: &mut App, who: Entity, input: PlayerInput) -> String {
 fn put_refuses_a_cursed_object_for_a_container_on_the_floor() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: vec![],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     define_item(&mut s.app, 5, TbaItemKind::Weapon, &[], &["sword"]);
     s.app
@@ -1780,10 +1779,10 @@ fn put_refuses_a_cursed_object_for_a_container_on_the_floor() {
 fn put_of_a_cursed_object_into_a_carried_bag_is_counted_as_unmodelled() {
     let mut s = scene();
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app.world_mut().entity_mut(bag).insert(Container {
-        capacity: 10,
-        contents: vec![],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(bag)
+        .insert(Container { capacity: 10 });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     define_item(&mut s.app, 5, TbaItemKind::Weapon, &[], &["sword"]);
     s.app
@@ -1813,17 +1812,20 @@ fn put_into_a_full_container_is_refused() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 1,
-        contents: vec![gem],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 1 });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     let said = say(&mut s.app, s.alice, "put sword in chest");
     assert!(said.contains("can't hold any more"), "{said}");
     assert_eq!(carried_by(&s.app, sword), Some(s.alice));
     assert_eq!(
-        s.app.world().get::<Container>(chest).unwrap().contents,
-        vec![gem]
+        s.app
+            .world()
+            .get::<ContainerContents>(chest)
+            .map(ContainerContents::entities),
+        Some(&[gem][..])
     );
 }
 
@@ -1832,20 +1834,18 @@ fn get_from_a_container_empties_its_contents_and_tells_the_quests() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: vec![gem],
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     say(&mut s.app, s.alice, "get gem from chest");
     assert_eq!(carried_by(&s.app, gem), Some(s.alice));
     assert!(s.app.world().get::<ContainedBy>(gem).is_none());
     assert!(
         s.app
             .world()
-            .get::<Container>(chest)
-            .unwrap()
-            .contents
-            .is_empty()
+            .get::<ContainerContents>(chest)
+            .is_none_or(|contents| contents.entities().is_empty())
     );
     let events: Vec<QuestEvent> = s
         .app

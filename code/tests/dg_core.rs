@@ -179,8 +179,12 @@ fn a_move_by_the_rest_of_the_game_puts_the_mover_at_the_head() {
         assert_eq!(host.room_people(room_id), vec![g, a]);
     });
 
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = altar;
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: altar });
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
         assert_eq!(
@@ -265,7 +269,9 @@ fn the_world_lists_are_in_creation_order_newest_first() {
 
     // Moving does not reorder either list: the C never reorders them.
     tick(&mut app, Duration::from_millis(100));
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = altar;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: altar });
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
         assert_eq!(host.character_list(), vec![b, g, a]);
@@ -1494,7 +1500,9 @@ fn a_game_move_after_the_first_stamp_still_heads_the_room() {
         uid(&mut app, young),
         uid(&mut app, old),
     );
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
         assert_eq!(host.room_people(room_id), vec![a, y, o]);
@@ -1517,7 +1525,9 @@ fn a_game_move_after_a_host_stamp_is_newer_than_the_stamp() {
     run(&mut app, |host| host.stamp_order(alice));
     let second = npc(&mut app, temple, 2, "second guard");
     let s = uid(&mut app, second);
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
         assert_eq!(host.room_people(room_id), vec![a, s, f]);
@@ -1536,7 +1546,9 @@ fn a_host_stamped_move_keeps_its_stamp() {
     let (a, g) = (uid(&mut app, alice), uid(&mut app, guard));
     tick(&mut app, Duration::from_millis(100));
 
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     run(&mut app, |host| host.stamp_order(alice));
     let late = npc(&mut app, temple, 2, "late guard");
     let l = uid(&mut app, late);
@@ -1876,9 +1888,13 @@ fn moves_are_stamped_in_move_order_not_table_order() {
     let (f, l) = (uid(&mut app, follower), uid(&mut app, leader));
     tick(&mut app, Duration::from_millis(100));
 
-    app.world_mut().get_mut::<Location>(leader).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(leader)
+        .insert(Location { room: temple });
     app.world_mut().increment_change_tick();
-    app.world_mut().get_mut::<Location>(follower).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(follower)
+        .insert(Location { room: temple });
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
         assert_eq!(host.room_people(room_id), vec![f, l]);
@@ -1895,7 +1911,9 @@ fn a_game_move_right_after_ensure_ids_is_newer_than_the_stamp() {
     let alice = player(&mut app, altar, "Alice", 1);
     let guard = npc(&mut app, temple, 1, "guard");
     mib_tba::dg::ids::ensure_ids(app.world_mut());
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     let [room_id, guard_uid, alice_uid] = [temple, guard, alice].map(|e| uid(&mut app, e));
     tick(&mut app, Duration::from_millis(100));
     run(&mut app, |host| {
@@ -1919,7 +1937,9 @@ fn a_game_move_right_after_stamp_order_is_newer_than_the_stamp() {
         world: app.world_mut(),
     }
     .stamp_order(alice);
-    app.world_mut().get_mut::<Location>(alice).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(alice)
+        .insert(Location { room: temple });
     let late = npc(&mut app, temple, 1, "late guard");
     mib_tba::dg::ids::ensure_ids(app.world_mut());
     let l = uid(&mut app, late);
@@ -1942,8 +1962,12 @@ fn host_stamped_movers_keep_the_host_order() {
     let (f, s) = (uid(&mut app, first), uid(&mut app, second));
     tick(&mut app, Duration::from_millis(100));
 
-    app.world_mut().get_mut::<Location>(first).unwrap().room = temple;
-    app.world_mut().get_mut::<Location>(second).unwrap().room = temple;
+    app.world_mut()
+        .entity_mut(first)
+        .insert(Location { room: temple });
+    app.world_mut()
+        .entity_mut(second)
+        .insert(Location { room: temple });
     let mut host = EcsHost {
         world: app.world_mut(),
     };

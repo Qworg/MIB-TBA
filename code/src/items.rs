@@ -242,6 +242,7 @@ mod tests {
                 description: String::new(),
                 value: None,
                 tags: Vec::new(),
+                quantity: 1,
             })
             .id()
     }
@@ -317,6 +318,7 @@ mod tests {
                     description: String::new(),
                     value: None,
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 TbaItemTimer { remaining: 2 },
             ))
