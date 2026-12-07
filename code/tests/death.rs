@@ -93,7 +93,7 @@ fn death_penalty_gold_moves_into_the_corpse() {
                 level: 2,
                 xp: 2400,
             },
-            TbaGold(41),
+            Wallet::new(41),
             // The genre's damage path marks a defeated player `AwaitingRespawn`
             // before it emits `PlayerDefeated`; the stdlib corpse pass only
             // handles a player carrying that marker (D-39).
@@ -125,7 +125,7 @@ fn death_penalty_gold_moves_into_the_corpse() {
     assert_eq!(app.world().get::<TbaProgress>(player).unwrap().xp, 2300);
 
     // 2. The purse is emptied and the pile now lives in the corpse.
-    assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 0);
+    assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 0);
 
     let gold: Vec<Entity> = app
         .world_mut()
@@ -202,7 +202,7 @@ fn getting_a_gold_item_credits_the_purse_and_removes_the_item() {
                 name: "Hero".into(),
             },
             Location { room },
-            TbaGold(5),
+            Wallet::new(5),
         ))
         .id();
     // A pile on the floor of the player's room, exactly what `get` picks up.
@@ -227,7 +227,7 @@ fn getting_a_gold_item_credits_the_purse_and_removes_the_item() {
 
     app.update();
 
-    assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 42);
+    assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 42);
     assert!(
         app.world().get_entity(pile).is_err(),
         "the pile is consumed"

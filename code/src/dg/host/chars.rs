@@ -2,7 +2,7 @@
 //!
 //! Players keep their facts in the pack's components: `TbaProgress` (class,
 //! level, experience), `TbaCombatant` (the vital pools, rolls, abilities,
-//! saves, position, fight target), `TbaAlignment`, `TbaGold`, `TbaBuffs` and
+//! saves, position, fight target), `TbaAlignment`, `Wallet`, `TbaBuffs` and
 //! `TbaFollowing`. NPCs have a `TbaCombatant` too, and everything else comes
 //! from the prototype in `TbaContent::npc_stats`. What the pack does not model
 //! but scripts use lives in [`chardata`]'s small components: title, practices,
@@ -38,14 +38,15 @@ use bevy::ecs::change_detection::Ref;
 use dg_vm::fields_char::{CharAbil, CharFact, CharHost, CharStat};
 use dg_vm::{BaseHost, Uid};
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Item, Npc, NpcBehaviors, Player, PlayerQuestLog, QuestId, QuestIndex};
+use mib_stdlib::prelude::{
+    Item, Npc, NpcBehaviors, Player, PlayerQuestLog, QuestId, QuestIndex, Wallet,
+};
 
 use super::EcsHost;
 use super::magic::spell_info;
 use super::magic::{AFF_DETECT_INVIS, AFF_SENSE_LIFE};
 use crate::combat::{
-    TbaAlignment, TbaCombatant, TbaGold, TbaNpcBase, TbaProgress, default_class, derive_vitals,
-    level_for_xp,
+    TbaAlignment, TbaCombatant, TbaNpcBase, TbaProgress, default_class, derive_vitals, level_for_xp,
 };
 use crate::content::{AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats};
 use crate::equipment::{TbaEquipment, recompute_combatant_full};
@@ -628,7 +629,7 @@ impl CharHost for EcsHost<'_> {
         }
     }
 
-    /// Gold is the player's `TbaGold` or the NPC's purse (the prototype's gold
+    /// Gold is the player's `Wallet` or the NPC's purse (the prototype's gold
     /// until a script changes it), experience the player's `TbaProgress.xp`
     /// or the NPC's purse. The carried weight is not `GET_WEIGHT` and the
     /// pack models neither: 0.
@@ -920,7 +921,7 @@ impl CharHost for EcsHost<'_> {
     }
 
     /// `increase_gold`: clamped to `0..=MAX_GOLD`, with the C's line when a
-    /// player reaches the maximum. A player's purse is `TbaGold`; an NPC's is
+    /// player reaches the maximum. A player's purse is `Wallet`; an NPC's is
     /// its [`TbaNpcPurse`].
     fn char_increase_gold(&mut self, ch: Uid, amt: i32) {
         self.flush_reads();
@@ -937,7 +938,7 @@ impl CharHost for EcsHost<'_> {
         } else {
             self.world
                 .entity_mut(entity)
-                .insert(TbaGold(u32::try_from(next).unwrap_or(0)));
+                .insert(Wallet::new(u64::try_from(next).unwrap_or(0)));
             if i64::from(next) == MAX_GOLD {
                 crate::dg::out::send_to_char(
                     self.world,
@@ -1220,8 +1221,8 @@ impl EcsHost<'_> {
         }
         (
             self.world
-                .get::<TbaGold>(entity)
-                .map_or(0, |gold| clamp(u64::from(gold.0))),
+                .get::<Wallet>(entity)
+                .map_or(0, |gold| clamp(gold.gold)),
             self.world
                 .get::<TbaProgress>(entity)
                 .map_or(0, |progress| clamp(progress.xp)),

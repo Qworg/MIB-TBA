@@ -14,12 +14,12 @@ use mib_core::prelude::*;
 use mib_protocol::prelude::ExitKey;
 use mib_stdlib::prelude::{
     CarriedBy, ContainedBy, Container, GroundItem, Item, ItemId, Location, Npc, NpcKey,
-    OnlinePlayers, Player, QuestEvent, Room, SaveId,
+    OnlinePlayers, Player, QuestEvent, Room, SaveId, Wallet,
 };
 
 use super::table;
 use crate::combat::{
-    GOLD_ITEM_ID, TbaAttackerMemory, TbaCombatant, TbaGold, TbaSneaking, npc_combatant_system,
+    GOLD_ITEM_ID, TbaAttackerMemory, TbaCombatant, TbaSneaking, npc_combatant_system,
 };
 use crate::content::{Position, TbaItemKind, WearSlot};
 use crate::dg::host::EcsHost;
@@ -164,8 +164,8 @@ pub fn gold(host: &EcsHost<'_>, ch: Uid) -> i64 {
     if host.world.get::<Player>(entity).is_some() {
         return host
             .world
-            .get::<TbaGold>(entity)
-            .map_or(0, |gold| i64::from(gold.0));
+            .get::<Wallet>(entity)
+            .map_or(0, |gold| i64::try_from(gold.gold).unwrap_or(i64::MAX));
     }
     if let Some(purse) = host.world.get::<TbaNpcPurse>(entity) {
         return i64::from(purse.gold);
@@ -190,10 +190,12 @@ pub fn set_gold(host: &mut EcsHost<'_>, ch: Uid, amount: i64) {
     let amount_u32 = u32::try_from(amount.max(0)).unwrap_or(u32::MAX);
     let amount_i32 = i32::try_from(amount.max(0)).unwrap_or(i32::MAX);
     if host.world.get::<Player>(entity).is_some() {
-        match host.world.get_mut::<TbaGold>(entity) {
-            Some(mut gold) => gold.0 = amount_u32,
+        match host.world.get_mut::<Wallet>(entity) {
+            Some(mut gold) => gold.gold = u64::from(amount_u32),
             None => {
-                host.world.entity_mut(entity).insert(TbaGold(amount_u32));
+                host.world
+                    .entity_mut(entity)
+                    .insert(Wallet::new(u64::from(amount_u32)));
             }
         }
     } else if host.world.get::<Npc>(entity).is_some() {

@@ -10,10 +10,10 @@ use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use mib_core::prelude::{CommandReceived, PlayerInput};
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, Item, Location, Player, park_player_items, restore_player_items,
+    CarriedBy, ContainedBy, Item, Location, Player, Wallet, park_player_items, restore_player_items,
 };
 
-use crate::combat::{TbaGold, WieldedWeapon};
+use crate::combat::WieldedWeapon;
 use crate::content::TbaItemDef;
 use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
@@ -122,13 +122,13 @@ fn rent_cost(world: &mut World, player: Entity, factor: u32) -> (u32, usize) {
 }
 
 fn spend_gold(world: &mut World, player: Entity, amount: u32) -> bool {
-    let Some(mut gold) = world.get_mut::<TbaGold>(player) else {
+    let Some(mut gold) = world.get_mut::<Wallet>(player) else {
         return false;
     };
-    if gold.0 < amount {
+    if gold.gold < u64::from(amount) {
         return false;
     }
-    gold.0 -= amount;
+    gold.gold -= u64::from(amount);
     true
 }
 

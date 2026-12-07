@@ -2,7 +2,7 @@
 //!
 //! These drive the real [`handle_shop_commands`] system against a small ECS app
 //! (the same shape `tests/spells.rs` uses), with a shopkeeper NPC, a player
-//! purse of [`TbaGold`], and the `stdlib.items` prototypes resolved through a
+//! purse of [`Wallet`], and the `stdlib.items` prototypes resolved through a
 //! [`LoadedContent`] resource. They cover the required semantics: `list` prices
 //! the stock, `buy` deducts gold and spawns a carried item, an unaffordable
 //! `buy` changes nothing, `sell` adds gold and removes the item, `value`/`sell`
@@ -148,7 +148,7 @@ fn spawn_player(app: &mut App, room: Entity, gold: u32) -> Entity {
                 state: SessionState::Playing,
             },
             Location { room },
-            TbaGold(gold),
+            Wallet::new(u64::from(gold)),
         ))
         .id()
 }
@@ -203,8 +203,8 @@ fn text(app: &mut App) -> String {
 
 fn gold_of(app: &App, entity: Entity) -> u32 {
     app.world()
-        .get::<TbaGold>(entity)
-        .map(|gold| gold.0)
+        .get::<Wallet>(entity)
+        .map(|gold| u32::try_from(gold.gold).unwrap_or(u32::MAX))
         .unwrap_or(0)
 }
 

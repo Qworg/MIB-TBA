@@ -35,18 +35,6 @@ pub const GOOD_ALIGNMENT: i32 = 350;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, Serialize, Deserialize)]
 pub struct TbaAlignment(pub i32);
 
-/// Coins carried by a player.
-///
-/// CircleMUD keeps gold on the character and, on death, moves it to the
-/// corpse (TBA-E09). This component is that purse: the death penalty system
-/// converts it into a carried [`tba_gold`](crate::combat::death::GOLD_ITEM_ID)
-/// item so the stdlib corpse sweep collects it. Registered with the stdlib
-/// [`SaveRegistry`](mib_stdlib::prelude::SaveRegistry) under
-/// [`DocKind::Player`](mib_persist::prelude::DocKind::Player), so a purse
-/// survives a restart.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, Serialize, Deserialize)]
-pub struct TbaGold(pub u32);
-
 /// The melee weapon a combatant currently wields.
 ///
 /// This is the **narrow damage seam** for the equipment pass (TBA-E28): when

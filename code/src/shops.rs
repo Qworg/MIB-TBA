@@ -22,10 +22,9 @@ use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
     CarriedBy, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId, NpcKey, Player,
-    Room, SessionState, spawn_item_carried_by_entity,
+    Room, SessionState, Wallet, spawn_item_carried_by_entity,
 };
 
-use crate::combat::TbaGold;
 use crate::combat::commands::{broadcast, deny, text};
 use crate::combat::model::{EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaProgress};
 use crate::content::{ShopDef, ShopTrade};
@@ -456,7 +455,7 @@ fn apply_shop_plan(
     plan: &ShopPlan,
     content: &TbaContent,
     players: &Query<(Entity, &Player, &Location)>,
-    purses: &mut Query<&mut TbaGold>,
+    purses: &mut Query<&mut Wallet>,
     commands: &mut Commands,
     output: &mut MessageWriter<OutputEvent>,
 ) {
@@ -494,7 +493,7 @@ fn apply_shop_plan(
                 return;
             };
             let keeper = content.shops.get(shop);
-            if gold.0 < *price {
+            if gold.gold < u64::from(*price) {
                 let line = keeper.map_or_else(
                     || "You can't afford it!".to_owned(),
                     |keeper| shop_says(keeper, 4, &actor, *price, "You can't afford it!"),
@@ -502,7 +501,7 @@ fn apply_shop_plan(
                 deny(output, session, line);
                 return;
             }
-            gold.0 -= *price;
+            gold.gold -= u64::from(*price);
 
             // The spawn needs the world (the stdlib item core), so it is queued
             // rather than built by hand: the prototype, its save id and its
@@ -550,7 +549,7 @@ fn apply_shop_plan(
                 deny(output, session, "You have no purse.");
                 return;
             };
-            gold.0 = gold.0.saturating_add(*price);
+            gold.gold = gold.gold.saturating_add(u64::from(*price));
             commands.entity(*entity).despawn();
 
             let line = content.shops.get(shop).map_or_else(
@@ -603,7 +602,7 @@ pub fn handle_shop_commands(
     content: Option<Res<TbaContent>>,
     loaded: Option<Res<LoadedContent>>,
     clock: Option<Res<TimeOfDay>>,
-    mut purses: Query<&mut TbaGold>,
+    mut purses: Query<&mut Wallet>,
     items: Query<(Entity, &Item, &CarriedBy)>,
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,

@@ -27,7 +27,7 @@ use dg_vm::{BaseHost, Uid, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::*;
 use mib_tba::combat::{
-    TbaAlignment, TbaCombatant, TbaGold, TbaNpcBase, TbaProgress, default_class, derive_vitals,
+    TbaAlignment, TbaCombatant, TbaNpcBase, TbaProgress, default_class, derive_vitals,
 };
 use mib_tba::dg::DgLog;
 use mib_tba::equipment::recompute_equipment_affects;
@@ -71,9 +71,12 @@ fn hero(app: &mut App, room: Entity, name: &str, id: u64, class: &str, level: u3
     combatant.move_points = combatant.max_move_points;
     let mut progress = TbaProgress::new(class);
     progress.level = level;
-    app.world_mut()
-        .entity_mut(entity)
-        .insert((combatant, progress, TbaGold(0), TbaAlignment(0)));
+    app.world_mut().entity_mut(entity).insert((
+        combatant,
+        progress,
+        Wallet::new(0),
+        TbaAlignment(0),
+    ));
     entity
 }
 
@@ -625,7 +628,7 @@ fn gold_is_clamped_like_increase_gold() {
         host.char_increase_gold(a, i32::MIN);
         assert_eq!(host.char_fact(a, CharFact::Gold), 0);
     });
-    assert_eq!(app.world().get::<TbaGold>(alice).unwrap().0, 0);
+    assert_eq!(app.world().get::<Wallet>(alice).unwrap().gold, 0);
 }
 
 #[test]
@@ -1944,7 +1947,10 @@ fn reaching_the_maximum_gold_tells_the_player() {
     let alice = hero(&mut app, temple, "Alice", 7, "warrior", 5);
     let a = uid(&mut app, alice);
     run(&mut app, |host| host.char_increase_gold(a, i32::MAX));
-    assert_eq!(app.world().get::<TbaGold>(alice).unwrap().0, 2_140_000_000);
+    assert_eq!(
+        app.world().get::<Wallet>(alice).unwrap().gold,
+        2_140_000_000
+    );
 }
 
 // -- review regressions ------------------------------------------------------
@@ -1964,7 +1970,7 @@ fn an_npc_killed_by_a_script_cast_runs_its_death_trigger() {
         host.magic_call_magic(a, Some(r), None, 32, 30)
     });
     assert!(app.world().get_entity(rat).is_err());
-    assert_eq!(app.world().get::<TbaGold>(alice).unwrap().0, 77);
+    assert_eq!(app.world().get::<Wallet>(alice).unwrap().gold, 77);
 }
 
 #[test]

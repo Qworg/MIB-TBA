@@ -14,12 +14,14 @@
 //! which regenerates the base block from the new level.
 
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{InParty, Location, NpcId, NpcKey, Party, Player, Session, SessionState};
+use mib_stdlib::prelude::{
+    InParty, Location, NpcId, NpcKey, Party, Player, Session, SessionState, Wallet,
+};
 
 use crate::content::TbaClassDef;
 use crate::module::TbaContent;
 
-use super::model::{TbaAlignment, TbaCombatant, TbaGold, TbaProgress};
+use super::model::{TbaAlignment, TbaCombatant, TbaProgress};
 use super::progression::level_for_xp;
 use crate::content::Position;
 
@@ -122,7 +124,7 @@ impl KillReward {
 /// reward cannot de-level.
 pub fn grant_kill(
     progress: &mut TbaProgress,
-    gold: &mut TbaGold,
+    gold: &mut Wallet,
     experience: u64,
     gold_reward: u32,
     class: Option<&TbaClassDef>,
@@ -134,7 +136,7 @@ pub fn grant_kill(
         .unwrap_or(previous_level)
         .max(previous_level);
     progress.level = level;
-    gold.0 = gold.0.saturating_add(gold_reward);
+    gold.gold = gold.gold.saturating_add(u64::from(gold_reward));
     KillReward {
         experience,
         gold: gold_reward,
@@ -222,7 +224,7 @@ pub fn award_kill_rewards(
     mut players: Query<
         (
             &mut TbaProgress,
-            &mut TbaGold,
+            &mut Wallet,
             Option<&mut TbaAlignment>,
             Option<&mut crate::practice::TbaPractice>,
             Option<&TbaCombatant>,
@@ -365,20 +367,20 @@ mod tests {
     #[test]
     fn grant_kill_awards_and_levels() {
         let mut progress = TbaProgress::new(SmolStr::new("warrior"));
-        let mut gold = TbaGold(5);
+        let mut gold = Wallet::new(5);
         let reward = grant_kill(&mut progress, &mut gold, 100, 7, Some(&class()));
         assert_eq!(reward.experience, 100);
         assert_eq!(reward.gold, 7);
         assert_eq!(progress.xp, 100);
         assert_eq!(progress.level, 2, "100 XP is the level-2 threshold");
         assert!(reward.leveled_up());
-        assert_eq!(gold.0, 12);
+        assert_eq!(gold.gold, 12);
     }
 
     #[test]
     fn grant_kill_never_delevels_and_accumulates() {
         let mut progress = TbaProgress::new(SmolStr::new("warrior"));
-        let mut gold = TbaGold(0);
+        let mut gold = Wallet::new(0);
         // Two kills cross two thresholds: 100 -> 2, 200 more -> 3.
         grant_kill(&mut progress, &mut gold, 100, 0, Some(&class()));
         assert_eq!(progress.level, 2);
@@ -387,7 +389,7 @@ mod tests {
         assert_eq!(reward.previous_level, 2);
         assert_eq!(reward.level, 3);
         assert!(reward.leveled_up());
-        assert_eq!(gold.0, 0);
+        assert_eq!(gold.gold, 0);
     }
 
     #[test]
@@ -397,12 +399,12 @@ mod tests {
             level: 1,
             xp: 0,
         };
-        let mut gold = TbaGold(0);
+        let mut gold = Wallet::new(0);
         let reward = grant_kill(&mut progress, &mut gold, 10_000, 3, None);
         assert_eq!(progress.xp, 10_000);
         assert_eq!(progress.level, 1, "no table means no level change");
         assert!(!reward.leveled_up());
-        assert_eq!(gold.0, 3);
+        assert_eq!(gold.gold, 3);
     }
 
     #[test]

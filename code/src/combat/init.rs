@@ -9,7 +9,7 @@
 //! entities that already opted into combat.
 
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{CharacterCreated, Location, NpcKey, Room};
+use mib_stdlib::prelude::{CharacterCreated, Location, NpcKey, Room, Wallet};
 use smol_str::SmolStr;
 
 use crate::content::{Position, TbaClassDef, TbaNpcStats};
@@ -17,7 +17,7 @@ use crate::module::TbaContent;
 
 use super::ai::TbaSpawnHome;
 use super::model::{
-    TbaAlignment, TbaAttackDice, TbaAttributes, TbaCombatant, TbaGold, TbaProgress, TbaSaves,
+    TbaAlignment, TbaAttackDice, TbaAttributes, TbaCombatant, TbaProgress, TbaSaves,
 };
 use super::progression::{BASE_MOVE, NAKED_ARMOR_CLASS, TbaRng, derive_vitals};
 
@@ -216,7 +216,7 @@ pub fn player_combatant_system(
         Option<&TbaProgress>,
         Option<&TbaCombatant>,
         Option<&TbaAlignment>,
-        Option<&TbaGold>,
+        Option<&Wallet>,
     )>,
     mut commands: Commands,
 ) {
@@ -253,7 +253,7 @@ pub fn player_combatant_system(
             entity_commands.insert(TbaAlignment(0));
         }
         if gold.is_none() {
-            entity_commands.insert(TbaGold(0));
+            entity_commands.insert(Wallet::new(0));
         }
     }
 }

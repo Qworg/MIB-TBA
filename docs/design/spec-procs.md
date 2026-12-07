@@ -41,7 +41,7 @@ kinds. No new `DocKind` is required for the recommendations below.
 | **Practice / skill proficiency** (`practice`, practices, `GET_SKILL` percentages) | — | — | Circle class/spell tables, gain rules, proficiency state | **pack** |
 | **Guildmaster NPC** (`SPECIAL(guild)`) | — | — | command interception + wording | **pack** |
 | **Rent / cryogenic storage** (park an item set for an offline owner, restore it) | item docs (D-40) already exist | a `Stored` item placement + storage/escrow service | receptionist/cryo NPCs, rent formula, deadline, free-rent policy | **split** |
-| **Bank** (persisted balance, deposit/withdraw) | player docs exist | a ledger if MIB ever defines a generic wallet/currency | `TbaGold`, the bank/ATM objects, fees, cashcard | **split, pack-now** |
+| **Bank** (persisted balance, deposit/withdraw) | player docs exist | stdlib `Wallet`/`BankAccount` (D-02) | the bank/ATM **item** gate, fees, cashcard | **split, pack-now** |
 | **Bulletin boards** (posts, read/write/remove, moderation) | item docs exist | board post storage + service | board object spec proc, board ids, which boards exist | **stdlib** |
 | **Pets** (owned NPC, follow/stay/order, persist, dismiss) | NPC docs exist | ownership/follow/order primitives | `SPECIAL(pet_shops)`, stock, prices, level limits | **split** |
 | **Mayor / King paths, banzaii, rescue, cleaning, `block_way`** | — | a generic NPC schedule primitive is a *future* stdlib candidate (D-12) | the behaviours and paths | **pack** |
@@ -110,13 +110,13 @@ promote it before shipping a second game's storage.
 ### Bank — split, implemented in the pack first
 
 A bank is a persisted integer balance plus deposit/withdraw. That ledger is
-generic, but **MIB has no generic currency**: `TbaGold` and the gold item are
+generic: MIB now has `Wallet`/`BankAccount` (D-02). The gold item and the bank/ATM item gate are
 TBA's, and MIB's economy entry (D-02) is deferred. Adding a stdlib wallet for
 one game would be premature abstraction.
 
 Therefore:
 
-- **now:** TBA owns `TbaGold`, the `bank`/ATM object spec procs, fees and the
+- **now:** TBA owns the gold item, the `bank`/ATM object spec procs, fees and the
   cashcard. The bank balance is a TBA player component (registered under
   `DocKind::Player`), so it persists without a new doc kind.
 - **later:** if MIB defines a generic wallet/currency for a second game, the
@@ -178,7 +178,7 @@ rules. They stay in `tba.npc_stats` and `mib_tba::combat`. No stdlib change.
   commands (`look`/`read`/`write`/`remove` + `stdlib.boards.yaml`), and the
   receptionist/cryogenicist (`offer`/`rent` over escrow).
 - **Shipped in TBA (continued):** the bank/ATM (`balance`/`deposit`/`withdraw`
-  over `TbaGold` + the bank vnums), the pet shop (`list`/`buy` over the
+  over `Wallet`/`BankAccount` + the bank vnums), the pet shop (`list`/`buy` over the
   stdlib `Followers` primitive), and practice/guild (a persisted
   `TbaPractice` counter + per-spell/skill percentages, with the level-up
   practice grant).
@@ -194,7 +194,7 @@ rules. They stay in `tba.npc_stats` and `mib_tba::combat`. No stdlib change.
    service, `Stored` item placement/storage service. These are reusable and
    unblock the most TBA work. (Pets can follow as a separate stdlib PR.)
 2. **MIB-TBA PRs:** postmaster adapter, board object adapter, receptionist/
-   cryogenicist + rent policy, bank/ATM (on `TbaGold`), pet shop.
+   cryogenicist + rent policy, bank/ATM (on `Wallet`/`BankAccount`), pet shop.
 3. **Practice/guild:** TBA only; no stdlib dependency.
 4. **Castle/mayor:** already TBA (`mib_tba::spec`).
 

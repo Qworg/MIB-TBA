@@ -165,7 +165,7 @@ fn scene() -> Scene {
     let mut app = items_app();
     let temple = room(&mut app, 1);
     let alice = player(&mut app, temple, "Alice", 1);
-    app.world_mut().entity_mut(alice).insert(TbaGold(100));
+    app.world_mut().entity_mut(alice).insert(Wallet::new(100));
     let guard = npc(&mut app, temple, 10, "the guard");
     Scene {
         app,
@@ -559,7 +559,7 @@ fn coins_leave_the_purse_and_reach_the_npc_and_the_bribe_trigger_runs() {
     attach(&mut s.app, "npc:tba_npc_10", &[301]);
 
     let said = say(&mut s.app, s.alice, "give 30 coins guard");
-    assert_eq!(s.app.world().get::<TbaGold>(s.alice).unwrap().0, 70);
+    assert_eq!(s.app.world().get::<Wallet>(s.alice).unwrap().gold, 70);
     assert_eq!(s.app.world().get::<DgNpcGold>(s.guard).unwrap().gold, 30);
     let alice_id = id_of(&mut s.app, s.alice);
     assert_eq!(seen(&mut s.app, s.guard, "actor"), Some(alice_id));
@@ -582,20 +582,20 @@ fn a_bribe_below_the_trigger_amount_does_not_run_it() {
 fn coins_to_a_player_and_the_refusals() {
     let mut s = scene();
     let bob = player(&mut s.app, s.temple, "Bob", 2);
-    s.app.world_mut().entity_mut(bob).insert(TbaGold(5));
+    s.app.world_mut().entity_mut(bob).insert(Wallet::new(5));
     let said = say(&mut s.app, s.alice, "give 1 coin bob");
-    assert_eq!(s.app.world().get::<TbaGold>(s.alice).unwrap().0, 99);
-    assert_eq!(s.app.world().get::<TbaGold>(bob).unwrap().0, 6);
+    assert_eq!(s.app.world().get::<Wallet>(s.alice).unwrap().gold, 99);
+    assert_eq!(s.app.world().get::<Wallet>(bob).unwrap().gold, 6);
     assert!(said.contains("Alice gives you 1 gold coin."), "{said}");
 
     let said = say(&mut s.app, s.alice, "give 1000 coins bob");
     assert!(said.contains("You don't have that many coins!"), "{said}");
-    assert_eq!(s.app.world().get::<TbaGold>(s.alice).unwrap().0, 99);
+    assert_eq!(s.app.world().get::<Wallet>(s.alice).unwrap().gold, 99);
     let said = say(&mut s.app, s.alice, "give 0 coins bob");
     assert!(said.contains("we are jolly funny today"), "{said}");
     let said = say(&mut s.app, s.alice, "give -5 coins bob");
     assert!(said.contains("we are jolly funny today"), "{said}");
-    assert_eq!(s.app.world().get::<TbaGold>(bob).unwrap().0, 6);
+    assert_eq!(s.app.world().get::<Wallet>(bob).unwrap().gold, 6);
 }
 
 // -- wear, wield, hold and remove -------------------------------------------------------------
@@ -1894,7 +1894,7 @@ fn structured_commands_and_the_grab_verb_reach_the_intake() {
         }),
     );
     assert_eq!(
-        s.app.world().get::<TbaGold>(s.alice).unwrap().0,
+        s.app.world().get::<Wallet>(s.alice).unwrap().gold,
         80,
         "{said}"
     );

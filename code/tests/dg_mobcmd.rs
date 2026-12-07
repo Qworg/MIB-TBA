@@ -832,8 +832,8 @@ fn on_ground_in(app: &App, item: Entity) -> Option<Entity> {
 
 fn gold_of(app: &App, who: Entity) -> u32 {
     app.world()
-        .get::<TbaGold>(who)
-        .map(|g| g.0)
+        .get::<Wallet>(who)
+        .map(|g| u32::try_from(g.gold).unwrap_or(u32::MAX))
         .or_else(|| {
             app.world()
                 .get::<mib_tba::dg::mobcmd::TbaNpcGold>(who)

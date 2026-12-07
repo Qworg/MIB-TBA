@@ -273,7 +273,7 @@ reason the item count is one higher than the source object count.
 | `auto_engage_system`, `npc_combatant_system`, `helper_system`, `pursuit_system` | `FixedUpdate` | Room-local aggro; alignment ±350 gating; Memory/Sentinel/StayZone/Helper. The room's `Occupants` relationship is current by construction. A player the observer cannot perceive through the engine `Concealment`/`Perception` seam (fed by the pack's `TbaHidden`/`TbaSneaking` sync; see §8) is skipped (`CAN_SEE`-style stealth). |
 | `ensure_mailboxes`, `seed_player_mail` | `Update`, `BridgeSet::Game` (after `route_commands`) | The stdlib router owns the whole `mail` command family (`mail`, `mail read/delete/send/compose`). The pack only attaches a `Mailbox` to every live player and applies the `stdlib.mail` seed messages once at character creation. |
 | (stdlib) `board` / `boardread` / `boardwrite` / `boardremove` | `Update`, `BridgeSet::Game` (stdlib router) | Circle's bulletin boards are the **stdlib** command surface over `BoardPosts` now: `board`, `board read <n>`, `board write <subject> = <body>`, `board remove <n>`, plus `look <board>`. `stdlib.boards.yaml` maps the seven Circle board vnums; the pack ships no board code. |
-| `handle_bank_commands`, `ensure_bank_account` | `Update`, `BridgeSet::Game` | The bank/ATM `balance`/`deposit`/`withdraw` over `TbaGold` + `TbaBank`; the bank is an item in the nine Circle bank vnums. |
+| `handle_bank_commands`, `ensure_bank_account` | `Update`, `BridgeSet::Game` | The bank/ATM `balance`/`deposit`/`withdraw` over the stdlib `Wallet` + `BankAccount` (one `tba_bank` id). The bank is an **item** in the nine Circle bank vnums, so the item gate is the pack's; the ledger and checked arithmetic are stdlib. |
 | `petshop_system` | `Update`, `BridgeSet::Game` | The pet-shop `list`/`buy` over the stdlib `Followers` primitive; stock is the NPCs in the room after the seven Circle pet-shop rooms, priced `level * 300`. |
 | `handle_practice_commands`, `practice_cast_gate` | `Update`, `BridgeSet::Game` / `CommandSet::PreRoute` | The guildmaster `practice` command: Circle's learned/min/max class tables, the persisted `TbaPractice` percentages, level-up practice grants, and the `GET_SKILL == 0` spell refusal. |
 | `handle_rent_commands`, `restore_rented_items` | `Update`, `BridgeSet::Game` | The receptionist/cryogenicist `offer`/`rent`: Circle's `MIN_RENT_COST + sum(item.rent)` formula and 35-item cap, then `storage::park_player_items`; `restore_player_items` returns the `rent`/`cryo` records on login. |
@@ -295,11 +295,11 @@ reason the item count is one higher than the source object count.
 | combat intake (`fight`, `hitprcnt`, `damage`, `death`) | called from `resolve_rounds`/`deal_damage`/`raw_kill` | Dispatched inside the combat and spell systems so a script sees the live blow; `damage` runs for melee rounds only, and `death` only for a kill with a killer. |
 | `trigger_quest_bridge_system` | `Update`, after `award_kill_rewards` | Translates each native kill (`NpcDefeated`) into a stdlib `QuestEvent::Killed`, so `stdlib.quests` `Kill` steps advance; a satisfied script objective reaches stdlib as `QuestEvent::FlagSet`. |
 | `DgLog` | runtime | A bounded ring plus per-key counts of script lines and host primitives the game does not model (the runtime named-drop log). |
-| `apply_death_penalty` | `Update`, `.before(handle_player_death)` | 25% of current-level XP (floored); converts `TbaGold` to a carried `tba_gold` item so the stdlib corpse sweep lands it in the corpse. |
+| `apply_death_penalty` | `Update`, `.before(handle_player_death)` | 25% of current-level XP (floored); converts the `Wallet` balance to a carried `tba_gold` item so the stdlib corpse sweep lands it in the corpse. |
 | `player_combatant_system` | `Update`, `BridgeSet::Game` | On `CharacterCreated`, inserts `TbaProgress` + `derive_vitals` from `tba.classes`. |
 
 Persistent player state (`SaveRegistry`, `DocKind::Player`): `TbaProgress`,
-`TbaCombatant`, `TbaGold`, `TbaEquipmentSave` (equipment is relinked to live item
+`TbaCombatant`, `Wallet`, `TbaEquipmentSave` (equipment is relinked to live item
 entities on restore), `TbaTriggerVars` (DG `remote`/`global` quest variables)
 and `TbaBuffs` (active spell buffs and their remaining rounds). Parties, the
 follow state and trigger `wait` timers are runtime-only components/resources;

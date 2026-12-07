@@ -1,16 +1,21 @@
 //! The bank/ATM object procedures (`SPECIAL(bank)`, `tbamud/src/spec_procs.c`).
 //!
-//! `TbaGold` is the pack's carried purse; `TbaBank` is Circle's separate
-//! `GET_BANK_GOLD`. Both are player components and persist through the player
-//! bundle. The bank/ATM is an item in the room or inventory whose vnum is in
-//! [`BANK_ITEMS`] (`spec_assign.c:140-148`).
+//! `Wallet` is the carried purse and `BankAccount` is the deposit ledger, both
+//! the stdlib's (D-02) persisted player components. Circle keeps **one**
+//! `GET_BANK_GOLD` per player, so every Circle bank item shares one
+//! [`BankId`]; the bank/ATM is an item in the room or inventory whose vnum is
+//! in [`BANK_ITEMS`] (`spec_assign.c:140-148`).
+//!
+//! The item gate is the pack's: `stdlib.banks` binds a counter to a room, while
+//! Circle's ATM/cashcard is an item a player can carry. Keeping the handler here
+//! is the pack-side answer for that Circle-only shape; the ledger and the
+//! arithmetic are stdlib.
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use mib_core::prelude::{CommandReceived, PlayerInput};
-use mib_stdlib::prelude::{CarriedBy, Item, Location, Player};
+use mib_stdlib::prelude::{BankAccount, BankId, CarriedBy, Item, Location, Player, Wallet};
 
-use crate::combat::TbaGold;
 use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 
@@ -28,11 +33,12 @@ pub const BANK_ITEMS: [&str; 9] = [
     "tba_item_25758",
 ];
 
-/// Circle's `GET_BANK_GOLD`, persisted with the player.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Component, serde::Serialize, serde::Deserialize,
-)]
-pub struct TbaBank(pub u32);
+/// The one Circle bank account (Circle keeps a single `GET_BANK_GOLD`).
+const TBA_BANK: &str = "tba_bank";
+
+fn bank_id() -> BankId {
+    BankId::from(TBA_BANK)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BankCommand {
@@ -102,12 +108,14 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
         if !bank_here(world, msg.session) {
             continue;
         }
-        if world.get::<TbaBank>(msg.session).is_none() {
-            world.entity_mut(msg.session).insert(TbaBank::default());
+        if world.get::<BankAccount>(msg.session).is_none() {
+            world.entity_mut(msg.session).insert(BankAccount::default());
         }
         match command {
             BankCommand::Balance => {
-                let bank = world.get::<TbaBank>(msg.session).map_or(0, |bank| bank.0);
+                let bank = world
+                    .get::<BankAccount>(msg.session)
+                    .map_or(0, |account| account.balance_at(&bank_id()));
                 let text = if bank > 0 {
                     format!("Your current balance is {bank} coins.\r\n")
                 } else {
@@ -118,14 +126,23 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
             BankCommand::Deposit(amount) => {
                 if amount == 0 {
                     send_to_char(world, msg.session, "How much do you want to deposit?\r\n");
-                } else if world.get::<TbaGold>(msg.session).map_or(0, |gold| gold.0) < amount {
+                } else if world.get::<Wallet>(msg.session).map_or(0, |gold| gold.gold)
+                    < u64::from(amount)
+                {
                     send_to_char(world, msg.session, "You don't have that many coins!\r\n");
                 } else {
-                    if let Some(mut gold) = world.get_mut::<TbaGold>(msg.session) {
-                        gold.0 -= amount;
+                    let bank = world
+                        .get::<BankAccount>(msg.session)
+                        .map_or(0, |account| account.balance_at(&bank_id()));
+                    let Some(new_balance) = bank.checked_add(u64::from(amount)) else {
+                        send_to_char(world, msg.session, "The bank cannot hold that much.\r\n");
+                        continue;
+                    };
+                    if let Some(mut gold) = world.get_mut::<Wallet>(msg.session) {
+                        gold.gold -= u64::from(amount);
                     }
-                    if let Some(mut bank) = world.get_mut::<TbaBank>(msg.session) {
-                        bank.0 = bank.0.saturating_add(amount);
+                    if let Some(mut account) = world.get_mut::<BankAccount>(msg.session) {
+                        account.balances.insert(bank_id(), new_balance);
                     }
                     send_to_char(
                         world,
@@ -137,21 +154,25 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
             BankCommand::Withdraw(amount) => {
                 if amount == 0 {
                     send_to_char(world, msg.session, "How much do you want to withdraw?\r\n");
-                } else if world.get::<TbaBank>(msg.session).map_or(0, |bank| bank.0) < amount {
+                } else if world
+                    .get::<BankAccount>(msg.session)
+                    .map_or(0, |account| account.balance_at(&bank_id()))
+                    < u64::from(amount)
+                {
                     send_to_char(
                         world,
                         msg.session,
                         "You don't have that many coins deposited!\r\n",
                     );
                 } else {
-                    if let Some(mut bank) = world.get_mut::<TbaBank>(msg.session) {
-                        bank.0 -= amount;
+                    if let Some(mut account) = world.get_mut::<BankAccount>(msg.session) {
+                        let _ = account.try_take(&bank_id(), u64::from(amount));
                     }
-                    if world.get::<TbaGold>(msg.session).is_none() {
-                        world.entity_mut(msg.session).insert(TbaGold(0));
+                    if world.get::<Wallet>(msg.session).is_none() {
+                        world.entity_mut(msg.session).insert(Wallet::new(0));
                     }
-                    if let Some(mut gold) = world.get_mut::<TbaGold>(msg.session) {
-                        gold.0 = gold.0.saturating_add(amount);
+                    if let Some(mut gold) = world.get_mut::<Wallet>(msg.session) {
+                        gold.gold = gold.gold.saturating_add(u64::from(amount));
                     }
                     send_to_char(
                         world,
@@ -169,12 +190,14 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
 /// `GET_BANK_GOLD`. The component is persisted, so this is the only seed.
 pub fn ensure_bank_account(
     mut created: MessageReader<mib_stdlib::prelude::CharacterCreated>,
-    players: Query<Entity, (With<Player>, Without<TbaBank>)>,
+    players: Query<Entity, (With<Player>, Without<BankAccount>)>,
     mut commands: Commands,
 ) {
     for event in created.read() {
         if players.contains(event.session) {
-            commands.entity(event.session).insert(TbaBank::default());
+            commands
+                .entity(event.session)
+                .insert(BankAccount::default());
         }
     }
 }

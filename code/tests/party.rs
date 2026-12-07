@@ -67,7 +67,7 @@ fn spawn_player(app: &mut App, room: Entity, name: &str) -> Entity {
             },
             Location { room },
             TbaProgress::new(SmolStr::new("warrior")),
-            TbaGold(0),
+            Wallet::new(0),
             TbaAlignment(0),
         ))
         .id()
@@ -119,8 +119,8 @@ fn xp_of(app: &App, entity: Entity) -> u64 {
 
 fn gold_of(app: &App, entity: Entity) -> u32 {
     app.world()
-        .get::<TbaGold>(entity)
-        .map(|gold| gold.0)
+        .get::<Wallet>(entity)
+        .map(|gold| u32::try_from(gold.gold).unwrap_or(u32::MAX))
         .unwrap_or(0)
 }
 

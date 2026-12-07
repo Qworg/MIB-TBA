@@ -11,7 +11,7 @@ use dg_vm::Uid;
 use dg_vm::dispatch::{bribe_mtrigger, give_otrigger, receive_mtrigger};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, GroundItem, Item, Location, Npc, NpcKey, Player, QuestEvent,
+    CarriedBy, ContainedBy, GroundItem, Item, Location, Npc, NpcKey, Player, QuestEvent, Wallet,
 };
 
 use super::common::{
@@ -19,7 +19,6 @@ use super::common::{
     matches_after, money_desc, names_thing, one_argument, split_number, tell, tell_room,
 };
 use super::gate::{has_extra_flag, item_name};
-use crate::combat::TbaGold;
 use crate::content::ItemExtraFlag;
 use crate::dg::host::EcsHost;
 use crate::module::TbaContent;
@@ -27,7 +26,7 @@ use dg_vm::{BaseHost, WorldHost};
 
 /// The coins a non-player character carries.
 ///
-/// The pack models a purse for players only (`TbaGold`); this holds what a
+/// The pack models a purse for players only (`Wallet`); this holds what a
 /// player gives an NPC, so `give <n> coins <mob>` and the `bribe` trigger have
 /// something to move.
 pub use crate::dg::chardata::TbaNpcPurse;
@@ -260,7 +259,9 @@ pub fn gold_of(world: &World, ch: Entity) -> u32 {
             })
             .unwrap_or(0)
     } else {
-        world.get::<TbaGold>(ch).map_or(0, |gold| gold.0)
+        world
+            .get::<Wallet>(ch)
+            .map_or(0, |gold| u32::try_from(gold.gold).unwrap_or(u32::MAX))
     }
 }
 
@@ -288,7 +289,7 @@ fn set_gold(world: &mut World, ch: Entity, amount: u32) {
             }
         }
     } else if world.get::<Player>(ch).is_some() {
-        world.entity_mut(ch).insert(TbaGold(amount));
+        world.entity_mut(ch).insert(Wallet::new(u64::from(amount)));
     }
 }
 

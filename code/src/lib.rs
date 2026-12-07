@@ -61,7 +61,7 @@ pub mod prelude {
         BASE_ATTRIBUTE, BASE_MOVE, EVIL_ALIGNMENT, GOLD_ITEM_DESCRIPTION, GOLD_ITEM_ID,
         GOLD_ITEM_NAME, GOOD_ALIGNMENT, KillReward, MOVE_PER_LEVEL, NAKED_ARMOR_CLASS, NpcDefeated,
         ROUND_SECONDS, SaveType, TbaAlignment, TbaAttackDice, TbaAttackerMemory, TbaAttributes,
-        TbaCombatant, TbaDamage, TbaGold, TbaHidden, TbaNpcBase, TbaProgress, TbaRng, TbaRound,
+        TbaCombatant, TbaDamage, TbaHidden, TbaNpcBase, TbaProgress, TbaRng, TbaRound,
         TbaRoundClock, TbaSaves, TbaSneaking, TbaSpawnHome, WieldedWeapon, alignment_after_kill,
         alignment_for, apply_damage_to, apply_death_penalty, auto_engage_system,
         award_kill_rewards, combat_dice, credit_gold_pickups, default_class, derive_vitals,

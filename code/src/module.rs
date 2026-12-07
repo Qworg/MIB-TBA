@@ -25,7 +25,7 @@ use mib_stdlib::prelude::{
 use smol_str::SmolStr;
 
 use crate::combat::{
-    NpcDefeated, TbaAlignment, TbaCombatant, TbaGold, TbaProgress, TbaRng, TbaRound, TbaRoundClock,
+    NpcDefeated, TbaAlignment, TbaCombatant, TbaProgress, TbaRng, TbaRound, TbaRoundClock,
 };
 use crate::content::{
     ShopDef, ShopsSection, SocialsSection, SpellDef, SpellsSection, TbaClassDef, TbaClassesSection,
@@ -195,8 +195,6 @@ impl Plugin for TbaPlugin {
             registry.register::<TbaProgress>("TbaProgress", DocKind::Player);
             registry.register::<TbaCombatant>("TbaCombatant", DocKind::Player);
             registry.register::<TbaAlignment>("TbaAlignment", DocKind::Player);
-            registry.register::<TbaGold>("TbaGold", DocKind::Player);
-            registry.register::<crate::bank::TbaBank>("TbaBank", DocKind::Player);
             registry.register::<crate::practice::TbaPractice>("TbaPractice", DocKind::Player);
             registry.register::<TbaEquipmentSave>("TbaEquipment", DocKind::Player);
             registry.register::<crate::spells::TbaBuffs>("TbaBuffs", DocKind::Player);
@@ -484,7 +482,6 @@ mod tests {
         assert!(registered.contains(&"TbaProgress"), "{registered:?}");
         assert!(registered.contains(&"TbaCombatant"), "{registered:?}");
         assert!(registered.contains(&"TbaAlignment"), "{registered:?}");
-        assert!(registered.contains(&"TbaGold"), "{registered:?}");
         assert!(registered.contains(&"TbaEquipment"), "{registered:?}");
         assert!(registered.contains(&"TbaBuffs"), "{registered:?}");
         assert!(registered.contains(&"TbaItemTimer"), "{registered:?}");
