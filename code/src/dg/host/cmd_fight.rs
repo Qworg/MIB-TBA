@@ -9,7 +9,7 @@ use crate::combat::{NpcDefeated, TbaAttackerMemory, TbaCombatant, alignment_for,
 use crate::content::{NpcBehaviour, Position};
 use crate::dg::script::DgDead;
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// What a mob set to hunt a character is after (`HUNTING(ch)`). The pack has
 /// no hunting behaviour (its pursuit follows a combat target only), so this
@@ -220,7 +220,7 @@ pub(super) fn set_hunting(world: &mut World, ch: Entity, victim: Entity) -> bool
 
 /// `die_follower`: everyone who followed `ch` stops.
 pub(super) fn drop_followers(world: &mut World, ch: Entity) {
-    let mut followers = world.query::<(Entity, &TbaFollowing)>();
+    let mut followers = world.query::<(Entity, &Following)>();
     let behind: Vec<Entity> = followers
         .iter(world)
         .filter(|(_, following)| following.leader == ch)
@@ -234,7 +234,7 @@ pub(super) fn drop_followers(world: &mut World, ch: Entity) {
 /// The "stop following someone else first" block of `do_mfollow`.
 pub(super) fn unfollow(world: &mut World, ch: Entity) {
     if let Ok(mut entity) = world.get_entity_mut(ch) {
-        entity.remove::<TbaFollowing>();
+        entity.remove::<Following>();
     }
 }
 
@@ -254,8 +254,6 @@ pub(super) fn follow(world: &mut World, ch: Entity, leader: Entity) {
         .or_else(|| world.get::<Location>(ch))
         .map(|location| location.room);
     if let Some(last_room) = room {
-        world
-            .entity_mut(ch)
-            .insert(TbaFollowing { leader, last_room });
+        world.entity_mut(ch).insert(Following { leader, last_room });
     }
 }

@@ -36,7 +36,6 @@ pub mod equipment;
 pub mod items;
 pub mod mail;
 pub mod module;
-pub mod party;
 pub mod petshop;
 pub mod practice;
 pub mod rent;
@@ -92,9 +91,6 @@ pub mod prelude {
         tick_item_timers,
     };
     pub use crate::module::{MODULE_NAME, TbaContent, TbaModule, TbaPlugin};
-    pub use crate::party::{
-        FollowCommand, TbaFollowing, follow_system, handle_follow_commands, parse_follow_line,
-    };
     pub use crate::shops::{ShopCommand, handle_shop_commands, parse_shop_line};
     pub use crate::skills::{
         SkillCommand, backstab_mult, consider_message, handle_skill_commands, parse_skill_line,

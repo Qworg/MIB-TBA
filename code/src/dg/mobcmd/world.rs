@@ -25,7 +25,7 @@ use crate::content::{Position, TbaItemKind, WearSlot};
 use crate::dg::host::EcsHost;
 use crate::equipment::{TbaEquipment, TbaEquipmentSave};
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// The purse of an NPC, once a command has changed it. The pack keeps NPC gold
 /// only as prototype data (`TbaNpcStats::gold`), so an NPC that has never
@@ -542,7 +542,7 @@ pub fn sneaking(host: &EcsHost<'_>, ch: Uid) -> bool {
 /// The master `ch` follows, if any.
 pub fn master(host: &EcsHost<'_>, ch: Uid) -> Option<Uid> {
     let entity = host.entity(ch)?;
-    let leader = host.world.get::<TbaFollowing>(entity)?.leader;
+    let leader = host.world.get::<Following>(entity)?.leader;
     let uid = host.uid(leader)?;
     host.entity(uid).map(|_| uid)
 }
@@ -553,7 +553,7 @@ pub fn followers(host: &EcsHost<'_>, leader: Uid) -> Vec<Uid> {
         return Vec::new();
     };
     let mut found: Vec<Uid> = Vec::new();
-    let mut query = host.world.try_query::<(Entity, &TbaFollowing)>();
+    let mut query = host.world.try_query::<(Entity, &Following)>();
     if let Some(query) = query.as_mut() {
         for (follower, following) in query.iter(host.world) {
             if following.leader == entity

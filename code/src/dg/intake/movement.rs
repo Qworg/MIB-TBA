@@ -731,7 +731,7 @@ pub fn register(app: &mut App) {
         observe_movement
             .after(mib_stdlib::prelude::wander_system)
             .after(crate::combat::pursuit_system)
-            .after(crate::party::follow_system)
+            .after(mib_stdlib::prelude::follow_players)
             .before(crate::dg::ids::stamp_placement_order),
     );
 }

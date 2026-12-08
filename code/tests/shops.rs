@@ -464,3 +464,30 @@ fn trade_restriction_refuses_a_refused_class() {
     let shown = text(&mut app);
     assert!(shown.contains("We don't serve your kind here!"), "{shown}");
 }
+
+#[test]
+fn trade_restriction_refuses_a_refused_alignment() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let player = spawn_player(&mut app, room, 100);
+    app.world_mut().entity_mut(player).insert(TbaAlignment(500));
+    spawn_shopkeeper(&mut app, room);
+    {
+        let mut content = app.world_mut().resource_mut::<TbaContent>();
+        let shop = content
+            .shops
+            .get_mut(&NpcId::from(SHOPKEEPER))
+            .expect("shop is installed");
+        shop.trade_with = vec![ShopTrade::Good];
+    }
+
+    command(&mut app, player, "buy a long sword");
+    run(&mut app);
+
+    assert_eq!(gold_of(&app, player), 100, "refused alignment cannot buy");
+    let shown = text(&mut app);
+    assert!(
+        shown.contains("Get out of here before I call the guards!"),
+        "{shown}"
+    );
+}

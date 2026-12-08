@@ -1791,11 +1791,6 @@ fn the_social_handler_skips_a_taken_over_command() {
 }
 
 #[test]
-fn the_follow_handler_skips_a_taken_over_command() {
-    assert_skips_claimed!(mib_tba::party::handle_follow_commands, "follow", |_| {});
-}
-
-#[test]
 fn the_shop_handler_skips_a_taken_over_command() {
     assert_skips_claimed!(mib_tba::shops::handle_shop_commands, "list", |app| {
         app.init_resource::<VisibilityPolicy>();

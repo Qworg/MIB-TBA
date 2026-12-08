@@ -280,16 +280,15 @@ reason the item count is one higher than the source object count.
 | `attach_spec_procs`, `spec_proc_system` | `FixedUpdate` (after `npc_combatant_system`) | The C mobile special procedures named by `tba.npc_stats.spec_proc`. The castle staff (banzaii, rescue, cleaning, the guard inspection, the gambler/trainer emotes) and the mayor's and King's scheduled paths run here; the command-driven guild practice and receptionist rent are separate systems. |
 | `intercept_block_way` | `Update`, `CommandSet::PreRoute` (after `DgIntake::PreCommit`) | The castle `block_way` guards: Tim/Tom at the King's bedroom and Dick/David at the treasury refuse `east` for a player in their room. The line is claimed like any other pre-route refusal. |
 | `resolve_rounds`, `tick_buffs` | `TbaRound` (every 3 s on the frame clock) | Combat rounds. Deliberately **not** on `tick_hz`, so combat never forces the engine tick rate. |
-| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_follow_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `follow`/`unfollow`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`, `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
+| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`, `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
 | `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker). `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
-| `follow_system` | `FixedUpdate` | Drags a follower into the leader's new room only when the follower was standing in the leader's previous room, so a follower who wandered off is never teleported. A move is an `insert(Location { room })`, so the destination's `Occupants` is updated by the relationship hook. |
 | `dg::with_host` | called from the intake systems | The single DG entry point. It ensures entity ids, attaches prototype triggers in attachment order, fires `load` for each new mob/object, runs the caller's `EcsHost` closure, then — when the VM goes idle — sweeps script-extracted characters and mirrors player globals into `TbaTriggerVars`. |
 | `DgIntake::CommandGate` (`command_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The `command` triggers (world → mob → object). A non-zero return marks the command handled; `fold_handled` copies that into the engine's `HandledCommands`. |
 | `DgIntake::PreCommit` (`precommit`, `items_intake`, `cast_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The triggers that can refuse an action: `leave`, `door`, `get`, `drop`, `give`, `receive`, `bribe`, `wear`, `remove`, `consume`, `cast`. A refusal marks the command handled. |
 | `DgIntake::PostRoute` (`speech_and_acts`, `player_logins`, `typed_arrivals`) | `Update`, `BridgeSet::Game`, after `route_commands` and the pack handlers | The triggers that react to what happened: `speech`, `act`, `enter`, `greet`, `entry`, `memory`, `login`. |
-| `observe_movement` | `FixedUpdate`, after `wander_system`/`pursuit_system`/`follow_system`, before `stamp_placement_order` | `leave` triggers for moves the game itself makes (NPC wander, pursuit, follow), so a script sees them before the placement order is restamped. |
+| `observe_movement` | `FixedUpdate`, after `wander_system`/`pursuit_system`/`follow_players`, before `stamp_placement_order` | `leave` triggers for moves the game itself makes (NPC wander, pursuit, follow), so a script sees them before the placement order is restamped. |
 | `zone_reset_triggers`, `item_timer_triggers` | `FixedUpdate`, after `zone_reset_system`/`tick_item_timers` | `reset` for every room of a zone that reset this tick, and `timer` for each object whose timer expired. |
 | `dg_pulse_system` | `FixedUpdate` (registered with `stamp_placement_order`) | The pulse clock and script heartbeat: resumes due `wait`s, fires `random` triggers on their period, and `time` triggers when the mud hour changes. |
 | combat intake (`fight`, `hitprcnt`, `damage`, `death`) | called from `resolve_rounds`/`deal_damage`/`raw_kill` | Dispatched inside the combat and spell systems so a script sees the live blow; `damage` runs for melee rounds only, and `death` only for a kill with a killer. |
@@ -319,10 +318,9 @@ Progression uses Circle's real tables: per-class `xp_table` / `thaco_table` in
   `docs/config-reference.md`.
 
 No TBA-specific environment variables exist. The pack's tunables are content
-(`content/*.yaml`), except that the game binary applies one rule default: when
-no `--config` is supplied it sets `[game.parties] enabled = true`, because
-Circle's rules include groups. An explicit config is authoritative (set
-`enabled = false` there to turn groups off).
+(`content/*.yaml`). `content/stdlib.social.yaml` opts the game into D-05
+parties (`parties_enabled: true`); an operator can force them off with
+`[game.parties] enabled = false`.
 
 ---
 
@@ -400,12 +398,11 @@ These are recorded, not silent:
   the pack only attaches mailboxes and seeds the welcome letters). Rent keeps a
   thin Circle front end over the stdlib escrow. The
   **friends list** is not: it is MIB D-07 and is tracked in #38.
-- **Tracked upstream requests** (filed on `Qworg/MIB`): #222 shop opening hours
-  and `trade_with` gating (the shop handler stays pack-side until it lands);
-  #224 a player-follow-player primitive (the pack's `follow` is the current
-  home); #223 a multi-line board post composer; #225 a tri-state
-  `[game.parties]` gate (the game binary's no-config default is the current
-  workaround).
+- **Upstream requests:** MIB #223 (multi-line board composer), #224
+  (player-follow-player) and #225 (tri-state `[game.parties]`) are in stdlib and
+  the pack uses them. #222 (shop hours + `trade_with`) was kicked back to this
+  repo (#44) — it overlaps D-12 schedules and Circle-specific class/alignment
+  semantics — and is implemented pack-side in `code/src/shops.rs` with tests.
 - The stdlib `look`/`Scene` darkness checks read `Room::effective_flags`, so a
   night-written `RoomState.flags[Dark]` override (this pack's
   `apply_night_darkness`) is both the persisted runtime authority and what the
@@ -492,7 +489,7 @@ These are recorded, not silent:
 | Build fails in MIB code | The sibling `../MIB` checkout is mid-change; build MIB or pin a `git` dep. |
 | `validate-packs` names a field path | A content reference is dangling (e.g. `rooms.X.exits.north.door.key`). Fix the content or the converter rule. |
 | No spawn point / `RoomIndex.start` is `None` | No room is tagged `start_room`. Regenerate with `--start-room <vnum>` (default 3001). |
-| `cast`/`list`/`buy`/`sell`/`value`/`social`/`socials`/`time`/`follow`/`unfollow`/`backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` rejected as unknown | The verb is not declared in `content/stdlib.verbs.yaml`; declare it there (effect-free). `party`/`group`/`ginvite`/`gsay`/`gleave` are fixed protocol commands and need no declaration. |
+| `cast`/`list`/`buy`/`sell`/`value`/`social`/`socials`/`time`/`backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` rejected as unknown | The verb is not declared in `content/stdlib.verbs.yaml`; declare it there (effect-free). `party`/`group`/`ginvite`/`gsay`/`gleave`/`follow`/`unfollow` are fixed protocol commands and need no declaration. |
 | Equipment lost across restart | The item has no stable `SaveId`, so it cannot be relinked; check the warning log. |
 | `run` fails before the world loads | Engine config (database, AI provider). Use `validate-packs` to separate content from infrastructure. |
 

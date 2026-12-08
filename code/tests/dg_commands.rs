@@ -979,7 +979,7 @@ fn following_and_unfollowing() {
     let alice = player(&mut app, temple, "Alice", 7);
     let [g, a] = [guard, alice].map(|e| uid(&mut app, e));
     run(&mut app, |host| host.cmd_follow(g, a));
-    let following = *app.world().get::<TbaFollowing>(guard).unwrap();
+    let following = *app.world().get::<Following>(guard).unwrap();
     assert_eq!((following.leader, following.last_room), (alice, temple));
     run(&mut app, |host| {
         host.cmd_follow(g, g);
@@ -987,7 +987,7 @@ fn following_and_unfollowing() {
         host.cmd_unfollow(g);
         host.cmd_unfollow(654_321);
     });
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 // -- exits and doors -----------------------------------------------------------------
@@ -1487,10 +1487,7 @@ fn mfollow_and_mhunt_act_on_the_target() {
     let guard2 = npc(&mut app, guard_room, 3001, "the second guard");
     let g2 = uid(&mut app, guard2);
     run_trigger(&mut app, g2, 702);
-    assert_eq!(
-        app.world().get::<TbaFollowing>(guard2).unwrap().leader,
-        alice
-    );
+    assert_eq!(app.world().get::<Following>(guard2).unwrap().leader, alice);
     assert_eq!(unsupported(&app, "mhunt"), 1);
     let _ = g;
 }
@@ -1704,7 +1701,7 @@ fn an_extracted_character_is_not_fought_followed_or_hunted() {
     });
     let state = app.world().get::<TbaCombatant>(guard).unwrap();
     assert_eq!((state.target, state.position), (None, Position::Standing));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
     assert_eq!(unsupported(&app, "mhunt"), 0);
 }
 
@@ -1716,9 +1713,9 @@ fn extracting_a_leader_stops_its_followers() {
     let beggar = npc(&mut app, temple, 3002, "the beggar");
     let [g, b] = [guard, beggar].map(|e| uid(&mut app, e));
     run(&mut app, |host| host.cmd_follow(g, b));
-    assert!(app.world().get::<TbaFollowing>(guard).is_some());
+    assert!(app.world().get::<Following>(guard).is_some());
     run(&mut app, |host| host.cmd_extract_char(b));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 #[test]
@@ -1822,7 +1819,7 @@ fn following_oneself_is_refused() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let g = uid(&mut app, guard);
     run(&mut app, |host| host.cmd_follow(g, g));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 #[test]
@@ -2224,7 +2221,6 @@ fn equipping_a_player_whose_saved_worn_set_is_not_relinked_keeps_the_set() {
 #[test]
 fn a_teleported_leader_does_not_drag_its_followers() {
     let mut app = world();
-    app.add_systems(Update, follow_system);
     let temple = room(&mut app, 3001);
     let square = room(&mut app, 3002);
     let alice = player(&mut app, temple, "Alice", 7);
@@ -2238,6 +2234,10 @@ fn a_teleported_leader_does_not_drag_its_followers() {
     });
     app.update();
     assert_eq!(location(&app, alice), Some(square));
+    // The pack's move path re-anchors the follower, so a later stdlib follow
+    // pass does not drag it after the teleport.
+    let following = app.world().get::<Following>(guard).expect("guard follows");
+    assert_eq!(following.last_room, square);
     assert_eq!(location(&app, guard), Some(temple));
 }
 

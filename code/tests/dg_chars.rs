@@ -31,7 +31,6 @@ use mib_tba::combat::{
 };
 use mib_tba::dg::DgLog;
 use mib_tba::equipment::recompute_equipment_affects;
-use mib_tba::party::TbaFollowing;
 use mib_tba::prelude::*;
 use mib_tba::spells::{TbaBuffs, tick_buffs};
 
@@ -763,12 +762,12 @@ fn master_and_followers_follow_the_party_model() {
         assert_eq!(host.char_master(f), None);
         assert_eq!(host.char_first_follower(l), None);
     });
-    app.world_mut().entity_mut(first).insert(TbaFollowing {
+    app.world_mut().entity_mut(first).insert(Following {
         leader,
         last_room: temple,
     });
     app.world_mut().clear_trackers();
-    app.world_mut().entity_mut(second).insert(TbaFollowing {
+    app.world_mut().entity_mut(second).insert(Following {
         leader,
         last_room: temple,
     });

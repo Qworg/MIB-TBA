@@ -25,7 +25,7 @@ use crate::dg::host::DgObjOverride;
 use crate::equipment::{TbaEquipment, TbaEquipmentSave};
 use crate::items::TbaItemTimer;
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// How far up a container chain to look for a cycle; deeper than any real
 /// nesting.
@@ -342,7 +342,7 @@ pub(super) fn char_to_room(world: &mut World, ch: Entity, room: Entity) -> bool 
     world.entity_mut(ch).insert(Location { room });
     // Only the moved character travels: its followers' anchors move with it,
     // so the pack's follow system does not read the jump as a walk.
-    let mut followers = world.query::<&mut TbaFollowing>();
+    let mut followers = world.query::<&mut Following>();
     for mut following in followers.iter_mut(world) {
         if following.leader == ch {
             following.last_room = room;

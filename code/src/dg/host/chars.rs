@@ -3,7 +3,7 @@
 //! Players keep their facts in the pack's components: `TbaProgress` (class,
 //! level, experience), `TbaCombatant` (the vital pools, rolls, abilities,
 //! saves, position, fight target), `TbaAlignment`, `Wallet`, `TbaBuffs` and
-//! `TbaFollowing`. NPCs have a `TbaCombatant` too, and everything else comes
+//! `Following`. NPCs have a `TbaCombatant` too, and everything else comes
 //! from the prototype in `TbaContent::npc_stats`. What the pack does not model
 //! but scripts use lives in [`chardata`]'s small components: title, practices,
 //! quest points, conditions and skill percentages ([`TbaCharExtras`]), an NPC's
@@ -50,12 +50,12 @@ use crate::combat::{
 };
 use crate::content::{AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats};
 use crate::equipment::{TbaEquipment, recompute_combatant_full};
-use crate::party::TbaFollowing;
 use crate::skills::{SKILL_LEARNED, skill_min_level};
 use crate::spells::{ActiveBuff, PINNED_FOREVER, TbaBuffs};
 use chardata::{
     TbaActFlags, TbaCharExtras, TbaDgAffects, TbaDummyMob, TbaNpcPurse, TbaUnmodelledReads,
 };
+use mib_stdlib::prelude::Following;
 
 /// `MAX_GOLD`: the most gold a character holds.
 const MAX_GOLD: i64 = 2_140_000_000;
@@ -968,23 +968,23 @@ impl CharHost for EcsHost<'_> {
         self.character(self.uid(target)?).and_then(|e| self.uid(e))
     }
 
-    /// `ch->master`: whom the character follows (`TbaFollowing`).
+    /// `ch->master`: whom the character follows (`Following`).
     fn char_master(&self, ch: Uid) -> Option<Uid> {
         let entity = self.character(ch)?;
-        let leader = self.world.get::<TbaFollowing>(entity)?.leader;
+        let leader = self.world.get::<Following>(entity)?.leader;
         self.character(self.uid(leader)?).and_then(|e| self.uid(e))
     }
 
     /// `ch->followers->follower`: the head of the follower list. `add_follower`
     /// prepends, so the head is the follower added last: the one whose
-    /// `TbaFollowing` is newest. The pack's `follow` re-targets by changing the
+    /// `Following` is newest. The pack's `follow` re-targets by changing the
     /// component in place, which keeps its tick, so a follower that switched
     /// leaders keeps its old place in the order (an approximation).
     fn char_first_follower(&self, ch: Uid) -> Option<Uid> {
         let leader = self.character(ch)?;
         let now = self.world.read_change_tick();
-        let mut query = self.world.try_query::<(Entity, Ref<TbaFollowing>)>()?;
-        let mut head: Option<(Entity, Ref<TbaFollowing>)> = None;
+        let mut query = self.world.try_query::<(Entity, Ref<Following>)>()?;
+        let mut head: Option<(Entity, Ref<Following>)> = None;
         for (entity, following) in query.iter(self.world) {
             if following.leader != leader || !self.is_character(entity) {
                 continue;

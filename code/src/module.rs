@@ -295,7 +295,6 @@ impl Plugin for TbaPlugin {
                 crate::rent::handle_rent_commands,
                 crate::socials::handle_social_commands,
                 crate::clock::handle_time_command,
-                crate::party::handle_follow_commands,
             )
                 .chain()
                 .in_set(TbaGame::Commands),
@@ -422,7 +421,6 @@ impl Plugin for TbaPlugin {
                 crate::combat::auto_engage_system,
                 crate::combat::helper_system,
                 crate::combat::pursuit_system,
-                crate::party::follow_system,
                 crate::spec::spec_proc_system,
             )
                 .chain()

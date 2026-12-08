@@ -82,8 +82,8 @@ use bevy::ecs::system::SystemParam;
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    DoorState, Doors, Location, Npc, NpcId, NpcKey, Occupants, Player, PlayerDefeated, Room,
-    RoomState, RoomTag, Session, SessionState, occupants_of,
+    DoorState, Doors, Following, Location, Npc, NpcId, NpcKey, Occupants, Player, PlayerDefeated,
+    Room, RoomState, RoomTag, Session, SessionState, occupants_of,
 };
 
 use crate::combat::commands::{
@@ -97,7 +97,6 @@ use crate::combat::{
 use crate::content::{NpcBehaviour, Position, TbaClassDef, TbaItemKind};
 use crate::dg::intake::commands::{DgClaimed, is_claimed};
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
 use crate::practice::TbaPractice;
 
 /// Circle's refusal for `backstab`/`rescue`/`sneak`/`hide` (`do_*`).
@@ -416,7 +415,7 @@ pub struct SkillQueries<'w, 's> {
     pub progress: Query<'w, 's, &'static TbaProgress>,
     pub hidden: StealthView<'w, 's>,
     pub doors: Query<'w, 's, &'static Doors>,
-    pub following: Query<'w, 's, &'static TbaFollowing>,
+    pub following: Query<'w, 's, &'static Following>,
     pub keys: Query<'w, 's, &'static NpcKey>,
     pub occupants: Query<'w, 's, &'static Occupants>,
     pub rooms: Query<'w, 's, (&'static Room, &'static RoomState)>,

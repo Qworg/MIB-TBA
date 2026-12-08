@@ -1,10 +1,9 @@
-//! Issue #20 integration tests for TBA `follow` and the party XP split.
+//! Issue #20 integration tests for the TBA party XP split.
 //!
-//! Party **membership** and chat are stdlib D-05 (covered by
-//! `mib-stdlib`'s own party tests); this file drives the two pack pieces that
-//! remain: `handle_follow_commands` + `follow_system` for a player following
-//! another player, and `award_kill_rewards` splitting a kill among a stdlib
-//! `Party`'s present members.
+//! Party membership and chat are stdlib D-05 (covered by `mib-stdlib`'s own
+//! `party` and `follow` tests); this file drives the one pack piece that
+//! remains: `award_kill_rewards` splitting a kill among a stdlib `Party`'s
+//! present members, with gold staying with the killer.
 //!
 //! Tests may unwrap/expect — a panic here is a test failure, not a fault.
 
@@ -42,12 +41,8 @@ fn test_app() -> App {
     let mut app = App::new();
     app.insert_resource(content());
     app.add_message::<OutputEvent>();
-    app.add_message::<CommandReceived>();
     app.add_message::<NpcDefeated>();
-    app.add_systems(
-        Update,
-        (handle_follow_commands, follow_system, award_kill_rewards).chain(),
-    );
+    app.add_systems(Update, award_kill_rewards);
     app
 }
 
@@ -71,43 +66,6 @@ fn spawn_player(app: &mut App, room: Entity, name: &str) -> Entity {
             TbaAlignment(0),
         ))
         .id()
-}
-
-fn send_line(app: &mut App, session: Entity, line: &str) {
-    app.world_mut()
-        .resource_mut::<Messages<CommandReceived>>()
-        .write(CommandReceived {
-            id: CommandId::default(),
-            session,
-            session_id: 0,
-            input: PlayerInput::RawLine(line.to_owned()),
-        });
-}
-
-fn drain_text(app: &mut App) -> Vec<(Entity, String)> {
-    let events: Vec<OutputEvent> = app
-        .world_mut()
-        .resource_mut::<Messages<OutputEvent>>()
-        .drain()
-        .collect();
-    events
-        .into_iter()
-        .filter_map(|event| match event.payload {
-            OutboundPayload::Text { body, .. } | OutboundPayload::Error { body, .. } => {
-                Some((event.session, body.render_plain()))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn text_for(events: &[(Entity, String)], session: Entity) -> String {
-    events
-        .iter()
-        .filter(|(target, _)| *target == session)
-        .map(|(_, text)| text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn xp_of(app: &App, entity: Entity) -> u64 {
@@ -209,81 +167,4 @@ fn a_solo_kill_still_awards_the_full_experience() {
         "a solo killer keeps the full reward"
     );
     assert_eq!(gold_of(&app, alice), 5);
-}
-
-#[test]
-fn follow_moves_a_follower_into_the_leaders_new_room() {
-    let mut app = test_app();
-    let room1 = spawn_room(&mut app);
-    let room2 = spawn_room(&mut app);
-    let room3 = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room1, "Alice");
-    let bob = spawn_player(&mut app, room1, "Bob");
-
-    send_line(&mut app, bob, "follow Alice");
-    app.update();
-    assert_eq!(
-        app.world().get::<TbaFollowing>(bob),
-        Some(&TbaFollowing {
-            leader: alice,
-            last_room: room1,
-        }),
-        "Bob now follows Alice"
-    );
-
-    // Alice walks to another room; Bob was where she was and follows.
-    app.world_mut()
-        .entity_mut(alice)
-        .insert(Location { room: room2 });
-    app.update();
-    assert_eq!(
-        app.world().get::<Location>(bob).unwrap().room,
-        room2,
-        "the follower was dragged along"
-    );
-
-    // A follower who wandered off is not teleported: Bob leaves the room Alice
-    // just vacated, then Alice moves again into a third room.
-    app.world_mut()
-        .entity_mut(bob)
-        .insert(Location { room: room1 });
-    app.world_mut()
-        .entity_mut(alice)
-        .insert(Location { room: room3 });
-    app.update();
-    assert_eq!(
-        app.world().get::<Location>(bob).unwrap().room,
-        room1,
-        "an out-of-position follower is left alone"
-    );
-
-    send_line(&mut app, bob, "unfollow");
-    app.update();
-    assert!(
-        app.world().get::<TbaFollowing>(bob).is_none(),
-        "unfollow clears the state"
-    );
-}
-
-#[test]
-fn follow_rejects_loops() {
-    let mut app = test_app();
-    let room = spawn_room(&mut app);
-    let alice = spawn_player(&mut app, room, "Alice");
-    let bob = spawn_player(&mut app, room, "Bob");
-
-    send_line(&mut app, alice, "follow Bob");
-    app.update();
-    send_line(&mut app, bob, "follow Alice");
-    app.update();
-
-    assert!(
-        app.world().get::<TbaFollowing>(bob).is_none(),
-        "the loop-forming follow is refused"
-    );
-    let events = drain_text(&mut app);
-    assert!(
-        text_for(&events, bob).contains("loops"),
-        "the refusal names the loop"
-    );
 }
