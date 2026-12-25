@@ -78,6 +78,9 @@ fn try_validation_issues(
         validate_all(&assets, &registry)
             .iter()
             .map(|issue| format!("{issue:?}"))
+            // The engine warns that nothing enforces `private`, `tunnel` and
+            // the like; the tags are still the source's.
+            .filter(|issue| !issue.contains("has no effect: nothing enforces it yet"))
             .collect()
     });
     let _ = std::fs::remove_dir_all(&pack_root);

@@ -319,7 +319,7 @@ The per-class minimum levels live in `tba.classes.skill_levels`.
 | type `ITEM_CONTAINER` (15), `value[0]` | `ItemDef::container.capacity` |
 | type | `ItemTag::{LightSource,Weapon,Armor,Drink(17/23),Key,Food,Boat}` |
 | type 0..23 | `TbaItemDef::kind` (`TbaItemKind`) |
-| `ITEM_WEAR_*` bits | `TbaItemDef::slots`; `TAKE` is not a slot, `FINGER`/`NECK`/`WRIST` expand to both paired slots |
+| `ITEM_WEAR_*` bits | `TbaItemDef::slots`; `TAKE` is not a slot (an object without it is tagged `fixture`: nobody can take it), `FINGER`/`NECK`/`WRIST` expand to both paired slots |
 | `value[0..3]` | `TbaItemDef::values` |
 | `A` blocks | `TbaItemDef::affects` (`APPLY_*` → `AffectLocation`) |
 | `weight/cost/rent/level` | `weight/cost/rent/min_level` |

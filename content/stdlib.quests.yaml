@@ -12,6 +12,7 @@ quests:
       count: 3
     reward:
       xp: 0
+      gold: 0
       items: []
     origin: authored
     requires:
@@ -19,3 +20,4 @@ quests:
       flags: []
       not_flags: []
     on_complete: []
+    repeatable: false
