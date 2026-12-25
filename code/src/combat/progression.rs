@@ -23,10 +23,15 @@ fn table_entry<T>(table: &[T], level: u32) -> Option<&T> {
 
 use super::model::{TbaAttributes, TbaCombatant, TbaSaves};
 
-/// Move points a level-1 character starts with (Circle base movement).
-pub const BASE_MOVE: i32 = 80;
-/// Movement gained per level beyond the first.
-pub const MOVE_PER_LEVEL: i32 = 8;
+/// Hit points, mana and movement before the first level's gains (`do_start`,
+/// `tbamud/src/class.c`).
+pub const BASE_HIT: i32 = 10;
+pub const BASE_MANA: i32 = 100;
+pub const BASE_MOVE: i32 = 82;
+/// Movement gained per level: the mean of `advance_level`'s `rand_number(1, 3)`.
+pub const MOVE_PER_LEVEL: i32 = 2;
+/// The most mana one level grants (`advance_level`).
+const MANA_PER_LEVEL_CAP: f32 = 10.0;
 /// Naked Circle armour class — the worst value on the `100..=-100` scale.
 pub const NAKED_ARMOR_CLASS: i32 = 100;
 
@@ -63,21 +68,26 @@ pub fn level_for_xp(class: &TbaClassDef, xp: u64) -> u32 {
 
 /// Derive a fresh combat-vital block from a class definition and level.
 ///
-/// HP/mana use each die's average so a restored character is deterministic;
-/// per-level rolls are a later refinement once creation is wired. Worn-item
+/// `do_start` plus one `advance_level` per level, with each roll at its mean so
+/// a restored character is deterministic. Worn-item
 /// [`AffectDef`](crate::content::AffectDef)s are applied on top by the
 /// equipment pass.
 pub fn derive_vitals(class: &TbaClassDef, level: u32) -> TbaCombatant {
     let levels = f32::from(u16::try_from(level.max(1)).unwrap_or(u16::MAX));
-    let max_hp = (class.hp_dice.average() * levels).round() as i32;
+    let max_hp = BASE_HIT + (class.hp_dice.average() * levels).round() as i32;
     let max_hp = max_hp.max(1);
-    let max_mana = class
-        .mana_dice
-        .map(|dice| (dice.average() * levels).round() as i32)
-        .unwrap_or(0)
-        .max(0);
+    // Every class starts with `BASE_MANA`; a caster gains the mean of
+    // `rand_number(level, 1.5 * level)`, capped, at each level after the first.
+    let gained_mana: f32 = if class.mana_dice.is_some() {
+        (2..=level)
+            .map(|level| (1.25 * level as f32).min(MANA_PER_LEVEL_CAP))
+            .sum()
+    } else {
+        0.0
+    };
+    let max_mana = BASE_MANA + gained_mana.round() as i32;
     let levels_i = level.max(1) as i32;
-    let move_points = BASE_MOVE + MOVE_PER_LEVEL * (levels_i - 1);
+    let move_points = BASE_MOVE + MOVE_PER_LEVEL * levels_i;
     // Circle's per-class THAC0 chart, clamped past the final row. `20` is the
     // level-1 value and the playable fallback when the class carries no table.
     let thaco = table_entry(&class.thaco_table, level.max(1))
@@ -265,17 +275,19 @@ mod tests {
     #[test]
     fn vitals_scale_with_level_and_class() {
         let level1 = derive_vitals(&warrior(), 1);
-        // 1d10 average is 5.5 → 6 HP at level 1.
-        assert_eq!(level1.max_hp, 6);
+        // `do_start`'s 10 plus one level's mean gain (10 + 5.5).
+        assert_eq!(level1.max_hp, 16);
+        assert_eq!(level1.max_mana, BASE_MANA, "every class starts with it");
         assert_eq!(level1.thaco, 20);
         assert_eq!(level1.armor_class, NAKED_ARMOR_CLASS);
         assert_eq!(level1.hp, level1.max_hp);
 
         let level5 = derive_vitals(&warrior(), 5);
-        assert_eq!(level5.max_hp, 28); // round(5.5 * 5)
+        assert_eq!(level5.max_hp, 38); // 10 + round(5.5 * 5)
         assert_eq!(level5.thaco, 16); // Circle's level-5 warrior row
-        assert_eq!(level5.max_move_points, BASE_MOVE + 4 * MOVE_PER_LEVEL);
-        assert_eq!(level5.max_mana, 0, "warriors do not cast");
+        assert_eq!(level5.max_move_points, BASE_MOVE + 5 * MOVE_PER_LEVEL);
+        assert_eq!(level5.max_mana, BASE_MANA, "warriors gain no mana");
+        assert!(derive_vitals(&magic_user(), 5).max_mana > BASE_MANA);
 
         // A class with no content table still gets Circle's level-1 THAC0.
         let empty = TbaClassDef {

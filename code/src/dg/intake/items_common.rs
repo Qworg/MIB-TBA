@@ -333,6 +333,24 @@ impl EngineView {
         })
     }
 
+    /// Everything the actor carries and does not wear.
+    pub fn held_unworn(&self, actor: Entity, worn: &[Entity]) -> Vec<Entity> {
+        self.inventory_of(actor)
+            .iter()
+            .copied()
+            .filter(|entity| !worn.contains(entity))
+            .collect()
+    }
+
+    /// Every item lying in `room`.
+    pub fn lying_in(&self, room: Entity) -> Vec<Entity> {
+        self.occupants_of(room)
+            .iter()
+            .copied()
+            .filter(|entity| self.index.contains_key(entity))
+            .collect()
+    }
+
     /// `find_ground`: an item lying in `room`.
     pub fn ground(&self, room: Entity, typed: &str) -> Option<Entity> {
         self.ordered(self.occupants_of(room), typed, |row| {

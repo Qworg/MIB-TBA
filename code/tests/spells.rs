@@ -451,6 +451,7 @@ fn loaded() -> LoadedContent {
             publisher: None,
         },
         sections,
+        section_sources: Default::default(),
         section_files: BTreeMap::new(),
         renames: BTreeMap::new(),
         root: PathBuf::from("/spell-test"),
@@ -865,7 +866,7 @@ fn lethal_damage_spell_despawns_an_npc() {
 }
 
 #[test]
-fn lethal_damage_spell_defeats_a_player() {
+fn a_hostile_spell_at_a_player_is_refused_and_costs_nothing() {
     let mut app = test_app();
     let room = spawn_room(&mut app);
     let caster = spawn_player(&mut app, room, "Merlin", "mage", 50);
@@ -875,11 +876,9 @@ fn lethal_damage_spell_defeats_a_player() {
     cast(&mut app, caster, "cast 'magic missile' Victim");
     run_game(&mut app);
 
-    assert_eq!(drain_defeats(&mut app), vec![victim]);
-    let vitals = combatant_of(&app, victim);
-    assert_eq!(vitals.hp, 0);
-    assert_eq!(vitals.position, Position::Dead);
-    assert_eq!(combatant_of(&app, caster).mana, 40);
+    assert!(drain_defeats(&mut app).is_empty());
+    assert_eq!(combatant_of(&app, victim).hp, 1);
+    assert_eq!(combatant_of(&app, caster).mana, 50);
 }
 
 #[test]
@@ -1349,6 +1348,7 @@ fn tagged_room(app: &mut App, num: u32, tags: &[RoomTag]) -> Entity {
             description: FormattedText::plain("A room."),
             num,
             area: "tba_0".into(),
+            region: None,
             coord: (0, 0, 0),
             tags: tags.iter().copied().collect(),
             media: Vec::new(),
@@ -1360,6 +1360,7 @@ fn tagged_room(app: &mut App, num: u32, tags: &[RoomTag]) -> Entity {
             ambient_stamp: None,
             ambient_phases: Default::default(),
             ambient_weather: Default::default(),
+            ambient_world_flags: Default::default(),
             time: None,
             weather_state: None,
         })

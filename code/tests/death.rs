@@ -26,6 +26,7 @@ fn test_room(key: &str, tags: Vec<RoomTag>) -> Room {
         description: FormattedText::plain("A test room."),
         num: 0,
         area: "test".into(),
+        region: None,
         coord: (0, 0, 0),
         tags: tags.into_iter().collect(),
         media: Vec::new(),
@@ -37,6 +38,7 @@ fn test_room(key: &str, tags: Vec<RoomTag>) -> Room {
         ambient_stamp: None,
         ambient_phases: Default::default(),
         ambient_weather: Default::default(),
+        ambient_world_flags: Default::default(),
         time: None,
         weather_state: None,
     }

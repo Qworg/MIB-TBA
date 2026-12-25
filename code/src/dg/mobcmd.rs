@@ -120,6 +120,32 @@ pub fn mud_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) {
     run_handler(host, ch, cmd, rest);
 }
 
+/// The position a player needs for the command named exactly `word`, or `None`
+/// when `cmd_info[]` has no such mortal command.
+pub fn minimum_position(word: &str) -> Option<i32> {
+    COMMANDS
+        .iter()
+        .find(|cmd| cmd.name == word && cmd.min_level < table::LVL_IMMORT)
+        .map(|cmd| cmd.min_position)
+}
+
+pub use world::{position_number, quest_item};
+
+/// Run `line` for `ch` when it is `stand`, `sit`, `rest`, `sleep` or `wake`;
+/// returns whether it was. The caller has already checked the position.
+pub fn position_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) -> bool {
+    let (word, rest) = any_one_arg(skip_spaces(line));
+    match word.as_str() {
+        "stand" => position::do_stand(host, ch),
+        "sit" => position::do_sit(host, ch, rest),
+        "rest" => position::do_rest(host, ch),
+        "sleep" => position::do_sleep(host, ch),
+        "wake" => position::do_wake(host, ch, rest),
+        _ => return false,
+    }
+    true
+}
+
 /// Whether the character's position allows a command needing `minimum`; the
 /// C tells the character why not, which an NPC would not read.
 fn gate_position(host: &EcsHost<'_>, ch: Uid, minimum: i32) -> bool {

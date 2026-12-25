@@ -21,7 +21,7 @@ members = ["code", "crates/dg-vm", "tools/tbaport"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.96.0"
+rust-version = "1.97.1"
 license = "MIT"
 
 [workspace.dependencies]
@@ -40,8 +40,10 @@ mib-stdlib = { path = "../MIB/packs/stdlib/code" }
 mib-bridge = { path = "../MIB/crates/mib-bridge" }
 
 # --- external deps, pinned to the versions the engine pins ---
-bevy = { version = "=0.20.0-rc.2", default-features = false, features = ["std"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
+# Pack sections derive the schema MIB publishes for each one.
+schemars = { version = "1", features = ["derive", "smol_str02"] }
 smol_str = { version = "0.2", features = ["serde"] }
 
 [workspace.lints.rust]

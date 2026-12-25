@@ -185,7 +185,9 @@ fn a_guild_guard_blocks_a_wrong_class_from_the_guild() {
 #[test]
 fn combat_triggers_fire_once_per_round() {
     let mut play = Play::new("Aria");
-    let room = play.room();
+    // The start room is peaceful.
+    let room = play.spawn_room(65530);
+    play.move_player(room);
     play.spawn_npc(room, "tba_npc_5");
     play.define_trigger(9001, "mob", "k", 50, "", "say fight round\n");
     play.define_trigger(9002, "mob", "l", 50, "", "say hurt round\n");

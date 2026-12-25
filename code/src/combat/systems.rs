@@ -30,6 +30,7 @@ use crate::dg::with_host;
 use crate::module::TbaContent;
 
 use super::model::{TbaAttackDice, TbaCombatant, WieldedWeapon};
+use super::narrate;
 use super::progression::TbaRng;
 use super::rewards::{NpcDefeated, TbaDamage, alignment_for, npc_reward};
 
@@ -148,6 +149,10 @@ fn stop_fighting(world: &mut World, attacker: Entity) {
 /// `hitprcnt` trigger.
 pub(crate) fn blow(host: &mut EcsHost<'_>, attacker: Entity) {
     let Some(first) = live_target(host.world, attacker) else {
+        // The other side died or left the world: the fight is over.
+        if is_live(host.world, attacker) {
+            stop_fighting(host.world, attacker);
+        }
         return;
     };
     if apart(host.world, attacker, first) {
@@ -181,6 +186,7 @@ pub(crate) fn blow(host: &mut EcsHost<'_>, attacker: Entity) {
     // `damage` starts the victim fighting back once the blow was not cancelled.
     start_fighting(host.world, victim, attacker);
     let lethal = dam > 0 && apply_blow(host.world, attacker, victim, dam);
+    narrate::blow_landed(host, attacker, victim, dam);
     if lethal {
         defeat(host, victim, attacker);
     } else {
@@ -256,8 +262,19 @@ fn apply_blow(world: &mut World, attacker: Entity, victim: Entity, damage: i32) 
 /// trigger runs while it is still in the world, then a player is reported
 /// defeated and an NPC is rewarded for and removed.
 fn defeat(host: &mut EcsHost<'_>, victim: Entity, killer: Entity) {
-    dg_combat::death(host, victim, killer);
+    let cry = dg_combat::death(host, victim, killer);
+    narrate::died(host, victim, cry);
     let world = &mut *host.world;
+    // `die` ends the fight of everyone who was fighting the victim.
+    let released: Vec<Entity> = world
+        .query::<(Entity, &TbaCombatant)>()
+        .iter(world)
+        .filter(|(entity, combatant)| *entity != victim && combatant.target == Some(victim))
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in released {
+        stop_fighting(world, entity);
+    }
     if world.get_entity(victim).is_err() {
         return;
     }
@@ -289,6 +306,7 @@ fn defeat(host: &mut EcsHost<'_>, victim: Entity, killer: Entity) {
         if let Some(mut defeated) = world.get_resource_mut::<Messages<NpcDefeated>>() {
             defeated.write(message);
         }
+        narrate::leave_corpse(world, victim);
         world.despawn(victim);
     }
 }

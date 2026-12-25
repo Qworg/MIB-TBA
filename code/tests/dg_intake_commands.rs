@@ -29,7 +29,6 @@ use dg_vm::{BaseHost, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::*;
 use mib_tba::dg::intake::DgIntake;
-use mib_tba::dg::intake::commands::DgClaimed;
 use mib_tba::dg::intake::movement::{DgLastRoom, DgLoggedIn};
 use mib_tba::dg::script::DgProtos;
 use mib_tba::prelude::*;
@@ -65,8 +64,8 @@ fn apply_moves(
         {
             continue;
         }
-        // The router marks every command it routes handled.
-        handled.mark_handled(msg.id);
+        // The router marks every command it dispatches routed, not claimed.
+        handled.mark_routed(msg.id);
         let PlayerInput::Command(Command::Move { direction }) = &msg.input else {
             continue;
         };
@@ -91,12 +90,7 @@ fn intake_app() -> App {
     app.init_resource::<HandledCommands>();
     app.add_message::<CommandReceived>();
     mib_tba::dg::intake::register(&mut app);
-    app.add_systems(
-        Update,
-        apply_moves
-            .after(DgIntake::PreCommit)
-            .after(mib_tba::dg::intake::commands::fold_handled),
-    );
+    app.add_systems(Update, apply_moves.after(DgIntake::PreCommit));
     app.configure_sets(Update, DgIntake::PostRoute.after(apply_moves));
     app.add_systems(Update, intercept_who.after(DgIntake::CommandGate));
     app
@@ -188,7 +182,9 @@ fn is_handled(app: &App, id: u64) -> bool {
 }
 
 fn claimed(app: &App, id: u64) -> bool {
-    app.world().resource::<DgClaimed>().contains(CommandId(id))
+    app.world()
+        .resource::<HandledCommands>()
+        .is_claimed(CommandId(id))
 }
 
 fn room_of(app: &App, who: Entity) -> Entity {

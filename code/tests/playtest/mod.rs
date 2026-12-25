@@ -70,6 +70,7 @@ pub fn spawn_room(app: &mut App, vnum: u32) -> Entity {
                 description: FormattedText::default(),
                 num: vnum,
                 area: "test".into(),
+                region: None,
                 coord: (0, 0, 0),
                 tags: std::collections::BTreeSet::new(),
                 media: Vec::new(),
@@ -81,6 +82,7 @@ pub fn spawn_room(app: &mut App, vnum: u32) -> Entity {
                 ambient_stamp: None,
                 ambient_phases: Default::default(),
                 ambient_weather: Default::default(),
+                ambient_world_flags: Default::default(),
                 time: None,
                 weather_state: None,
             },
@@ -175,15 +177,37 @@ pub struct Play {
 }
 
 impl Play {
-    /// Start the bridge and register a character named `name`.
+    /// Start the bridge and register a warrior named `name`.
     pub fn new(name: &str) -> Self {
+        Self::new_as(name, "warrior")
+    }
+
+    /// Start the bridge and register a character of `class` named `name`, in a
+    /// world nobody else lives in: a test places what it needs.
+    pub fn new_as(name: &str, class: &str) -> Self {
+        Self::start(name, class, false)
+    }
+
+    /// [`Play::new`] in the world as the server boots it, every zone reset.
+    pub fn populated(name: &str) -> Self {
+        Self::start(name, "warrior", true)
+    }
+
+    fn start(name: &str, class: &str, populated: bool) -> Self {
         let (bridge, bevy, _feed) = Bridge::start().expect("bridge start");
-        let app = compose(bevy);
+        let mut app = compose(bevy);
         let (handle, rx) = bridge
             .block_on(
                 bridge.new_session(FrontendKind::Telnet, FrontendCapabilities::telnet_default()),
             )
             .expect("open session");
+        if !populated {
+            // `Startup` installs the content, on the app's first update.
+            app.update();
+            for zone in &mut app.world_mut().resource_mut::<ZoneTracker>().zones {
+                zone.booted = true;
+            }
+        }
         let mut play = Self {
             bridge,
             app,
@@ -200,7 +224,8 @@ impl Play {
         );
         play.say_input(PlayerInput::RawLine(user));
         play.say_input(PlayerInput::RawLine("password".to_owned()));
-        play.say_input(PlayerInput::RawLine(name.to_owned()));
+        // Creation asks for a name and a class.
+        play.say_input(PlayerInput::RawLine(format!("{name} {class}")));
         // Drain the registration frames (MOTD, room, prompt).
         let _ = play.frames();
         // One fixed tick runs the login triggers and marks the player in-game

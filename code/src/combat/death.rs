@@ -16,14 +16,18 @@
 //! sanctuary respawn, and this module only owns the genre rules that must be in
 //! place before that pass runs.
 
+use bevy::ecs::message::MessageCursor;
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{CarriedBy, Item, ItemId, Player, PlayerDefeated, Wallet};
+use mib_stdlib::prelude::{
+    AwaitingRespawn, CarriedBy, Dead, Item, ItemId, Player, PlayerDefeated, Wallet,
+};
 
-use crate::content::TbaClassDef;
+use crate::content::{Position, TbaClassDef};
+use crate::equipment::{TbaEquipment, store_worn};
 use crate::module::TbaContent;
 
 use super::init::default_class;
-use super::model::TbaProgress;
+use super::model::{TbaCombatant, TbaProgress};
 use super::progression::xp_threshold;
 
 /// Prototype id of the synthetic gold item (see `content/stdlib.items.yaml`).
@@ -35,6 +39,80 @@ pub const GOLD_ITEM_DESCRIPTION: &str =
     "A glittering pile of gold coins, stamped with the seal of the realm.";
 /// Death costs a quarter of the XP earned since the current level began.
 const XP_PENALTY_DIVISOR: u64 = 4;
+
+/// `BridgeSet::Game`, after every pack handler that can kill and before the
+/// death penalty: give each defeated player the engine's [`AwaitingRespawn`],
+/// without which `handle_player_death` ignores the defeat.
+///
+/// A player lying dead whom nobody reported (a save from before the marker
+/// existed) is reported here, so no one stays dead for good.
+pub fn mark_defeated(world: &mut World, mut cursor: Local<MessageCursor<PlayerDefeated>>) {
+    let reported: Vec<Entity> = match world.get_resource::<Messages<PlayerDefeated>>() {
+        Some(messages) => cursor.read(messages).map(|event| event.player).collect(),
+        None => return,
+    };
+    let lying: Vec<Entity> = world
+        .query_filtered::<(Entity, &TbaCombatant), (
+            With<Player>,
+            Without<Dead>,
+            Without<AwaitingRespawn>,
+        )>()
+        .iter(world)
+        .filter(|(_, body)| !body.is_alive())
+        .map(|(player, _)| player)
+        .collect();
+    for player in &lying {
+        if !reported.contains(player) {
+            world.write_message(PlayerDefeated { player: *player });
+        }
+    }
+    for player in reported.into_iter().chain(lying) {
+        if world.get::<Dead>(player).is_none()
+            && let Ok(mut entity) = world.get_entity_mut(player)
+        {
+            entity.insert(AwaitingRespawn);
+        }
+    }
+    // Our own reports are not news next frame.
+    if let Some(messages) = world.get_resource::<Messages<PlayerDefeated>>() {
+        cursor.clear(messages);
+    }
+}
+
+/// `BridgeSet::Game`, after `handle_player_death`: take off what went into the
+/// corpse, and once the engine has returned a player to life (its [`Dead`] is
+/// gone), put the body on its feet with full hit points.
+pub fn restore_the_risen(world: &mut World) {
+    let waiting: Vec<(Entity, bool)> = world
+        .query_filtered::<(Entity, Has<Dead>), Or<(With<AwaitingRespawn>, With<Dead>)>>()
+        .iter(world)
+        .collect();
+    for (player, dead) in waiting {
+        if let Some(worn) = world.get::<TbaEquipment>(player) {
+            let mut kept = worn.slots.clone();
+            kept.retain(|_, item| {
+                world
+                    .get::<CarriedBy>(*item)
+                    .is_some_and(|holder| holder.0 == player)
+            });
+            if kept.len() != worn.slots.len() {
+                store_worn(world, player, kept);
+            }
+        }
+        if dead {
+            // Also for a player who logged in dead: the marker is what tells a
+            // return to life from a body nobody has reported.
+            world.entity_mut(player).insert(AwaitingRespawn);
+            continue;
+        }
+        world.entity_mut(player).remove::<AwaitingRespawn>();
+        if let Some(mut body) = world.get_mut::<TbaCombatant>(player) {
+            body.hp = body.max_hp;
+            body.position = Position::Standing;
+            body.target = None;
+        }
+    }
+}
 
 /// Apply Circle's death penalty to every defeated player this frame.
 ///

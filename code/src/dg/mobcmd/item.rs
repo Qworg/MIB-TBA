@@ -196,8 +196,15 @@ fn get_check_money(host: Host<'_, '_>, ch: Uid, obj: Uid) {
 
 /// `perform_get_from_room`.
 fn perform_get_from_room(host: Host<'_, '_>, ch: Uid, obj: Uid) -> bool {
-    // The pack has no untakeable objects, no weight or count limit to carry,
-    // and no furniture occupancy to refuse on.
+    // The pack has no weight or count limit to carry and no furniture occupancy
+    // to refuse on.
+    if host
+        .entity(obj)
+        .is_some_and(|entity| crate::items::is_fixture(host.world, entity))
+    {
+        act_obj(host, "$p: you can't take that!", false, ch, obj, To::Char);
+        return false;
+    }
     if get_otrigger(host, obj, ch) == 0 {
         return false;
     }

@@ -8,14 +8,14 @@
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{
     CarriedBy, ContainedBy, Item, Location, Player, Wallet, park_player_items, restore_player_items,
 };
 
 use crate::combat::WieldedWeapon;
 use crate::content::TbaItemDef;
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 use crate::equipment::{TbaEquipment, TbaEquipmentSave};
 use crate::module::TbaContent;
@@ -147,7 +147,8 @@ pub fn handle_rent_commands(world: &mut World, mut cursor: Local<MessageCursor<C
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }

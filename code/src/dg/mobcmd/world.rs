@@ -402,14 +402,34 @@ pub fn money_desc(amount: i64) -> &'static str {
 
 /// Tell the quest log a player now carries an item.
 pub fn emit_collected(host: &mut EcsHost<'_>, player: Entity, obj: Entity) {
-    if host.world.get::<Player>(player).is_none() {
+    quest_item(host.world, player, obj, |item, units| {
+        QuestEvent::Collected {
+            player,
+            item,
+            units,
+        }
+    });
+}
+
+/// Tell the quest log what became of an item in a player's hands, the way the
+/// engine's own `get`, `drop`, `put` and `give` do.
+pub fn quest_item(
+    world: &mut World,
+    player: Entity,
+    obj: Entity,
+    event: impl FnOnce(ItemId, u32) -> QuestEvent,
+) {
+    if world.get::<Player>(player).is_none() {
         return;
     }
-    let Some(item) = host.world.get::<Item>(obj).map(|item| item.def_id.clone()) else {
+    let Some((item, units)) = world
+        .get::<Item>(obj)
+        .map(|item| (item.def_id.clone(), item.quantity))
+    else {
         return;
     };
-    if let Some(mut events) = host.world.get_resource_mut::<Messages<QuestEvent>>() {
-        events.write(QuestEvent::Collected { player, item });
+    if let Some(mut events) = world.get_resource_mut::<Messages<QuestEvent>>() {
+        events.write(event(item, units));
     }
 }
 

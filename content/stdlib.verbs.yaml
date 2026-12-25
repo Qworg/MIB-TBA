@@ -44,9 +44,6 @@ verbs:
   socials:
     description: List the social emotes available to you.
     effects: []
-  offer:
-    description: Ask a receptionist what storage would cost.
-    effects: []
   rent:
     description: Store your belongings with a receptionist.
     effects: []
@@ -122,3 +119,54 @@ verbs:
   quaff:
     description: Drink a potion.
     effects: []
+  stand:
+    description: Get to your feet.
+    effects: []
+  sit:
+    description: Sit down, optionally on a piece of furniture.
+    effects: []
+  rest:
+    description: Sit and rest, to recover faster.
+    effects: []
+  sleep:
+    description: Go to sleep, to recover fastest.
+    effects: []
+  wake:
+    description: Wake up, or wake someone else.
+    effects: []
+  # Circle words for what the engine already does.
+  gossip:
+    description: Say something to the whole realm.
+    effects:
+      - type: delegate_default
+        to_command: channel gossip
+  grats:
+    description: Congratulate someone, for all to hear.
+    effects:
+      - type: delegate_default
+        to_command: channel grats
+  shout:
+    description: Shout to the whole realm.
+    effects:
+      - type: delegate_default
+        to_command: channel shout
+  holler:
+    description: Shout to the whole realm.
+    effects:
+      - type: delegate_default
+        to_command: channel shout
+  whisper:
+    description: Speak privately to a player.
+    effects:
+      - type: delegate_default
+        to_command: tell
+  ask:
+    description: Ask a player something privately.
+    effects:
+      - type: delegate_default
+        to_command: tell
+  commands:
+    description: List the commands.
+    effects:
+      - type: delegate_default
+        to_command: help

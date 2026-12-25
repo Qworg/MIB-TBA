@@ -52,7 +52,7 @@ use mib_stdlib::prelude::Npc;
 use super::EcsHost;
 use super::chars::chardata::{DgAffect, TbaDgAffects};
 use super::chars::{ROUND_PULSES, affect_location, class_key};
-use crate::combat::{TbaCombatant, TbaHidden, TbaSneaking};
+use crate::combat::{TbaCombatant, TbaHidden, TbaSneaking, narrate};
 use crate::content::{AffectDef, Position, SpellKind, SpellTarget};
 use crate::dg::script::DgDead;
 use crate::items::MUD_HOUR_SECONDS;
@@ -834,6 +834,8 @@ impl MagicHost for EcsHost<'_> {
                 if let Some(dead) = self.uid(entity) {
                     dg_vm::dispatch::death_mtrigger(self, dead, Some(caster));
                 }
+                narrate::died(self, entity, true);
+                narrate::leave_corpse(self.world, entity);
                 self.world.entity_mut(entity).insert(DgDead);
             }
             if let Some(affect) = &affects

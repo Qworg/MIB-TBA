@@ -22,7 +22,9 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use mib_stdlib::prelude::{CarriedBy, Item, Location, Npc, NpcKey, Player, SaveId, Session};
+use mib_stdlib::prelude::{
+    CarriedBy, Item, Location, Npc, NpcKey, Player, Room, RoomState, SaveId, Session,
+};
 
 use crate::combat::TbaProgress;
 
@@ -56,6 +58,8 @@ pub struct NpcView<'w, 's> {
     pub npcs: Query<'w, 's, (Entity, &'static Npc, &'static Location)>,
     /// The prototype an NPC was instantiated from.
     pub keys: Query<'w, 's, &'static NpcKey>,
+    /// The rooms they stand in, whose flags may forbid violence.
+    pub rooms: Query<'w, 's, (&'static Room, &'static RoomState)>,
 }
 
 /// The items in play: the ones a character carries, the prototypes they come

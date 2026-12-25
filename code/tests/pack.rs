@@ -118,10 +118,13 @@ fn temp_dir(name: &str) -> PathBuf {
 fn tba_pack_loads_and_validates_with_the_expected_sections() {
     let assets = load_packs(&[engine_pack("stdlib"), this_pack()], &registry())
         .expect("tba pack loads with the engine's stdlib");
-    assert!(
-        validate_all(&assets, &registry()).is_empty(),
-        "validates cleanly"
-    );
+    // The engine warns that nothing enforces `private`, `tunnel` and the like.
+    let problems: Vec<String> = validate_all(&assets, &registry())
+        .iter()
+        .map(ToString::to_string)
+        .filter(|problem| !problem.contains("has no effect: nothing enforces it yet"))
+        .collect();
+    assert!(problems.is_empty(), "validates cleanly: {problems:?}");
 
     let tba = assets
         .iter()

@@ -36,6 +36,7 @@ fn test_room(key: &str, name: &str) -> Room {
         description: FormattedText::plain("A quiet test room."),
         num: 0,
         area: "test".into(),
+        region: None,
         coord: (0, 0, 0),
         tags: BTreeSet::new(),
         media: Vec::new(),
@@ -47,6 +48,7 @@ fn test_room(key: &str, name: &str) -> Room {
         ambient_stamp: None,
         ambient_phases: Default::default(),
         ambient_weather: Default::default(),
+        ambient_world_flags: Default::default(),
         time: None,
         weather_state: None,
     }

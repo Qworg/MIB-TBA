@@ -36,14 +36,14 @@ pub struct TbaNpcBase(pub TbaCombatant);
 
 /// The class used when `tba.classes` has no matching entry at all.
 ///
-/// It carries the real Warrior profile from tbaMUD's `src/class.c` (d10 hit
-/// die, `level_exp` and `thaco` rows) so a character is always playable and
+/// It carries the real Warrior profile from tbaMUD's `src/class.c` (10-15 hit
+/// points a level, `level_exp` and `thaco` rows) so a character is always playable and
 /// progresses correctly even with an empty class table.
 pub fn default_class() -> TbaClassDef {
     TbaClassDef {
         name: "Warrior".to_owned(),
         description: String::new(),
-        hp_dice: Dice::new(1, 10, 0),
+        hp_dice: Dice::new(1, 6, 9),
         mana_dice: None,
         xp_table: vec![
             0, 1, 2000, 4000, 8000, 16000, 32000, 64000, 125000, 250000, 500000, 750000, 1000000,

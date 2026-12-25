@@ -8,13 +8,13 @@
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{
     LoadedContent, Location, Npc, NpcDef, NpcId, NpcKey, NpcsSection, Player, Room, Wallet,
     claim_follower, set_following, spawn_npc,
 };
 
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 use crate::module::TbaContent;
 
@@ -88,7 +88,8 @@ pub fn petshop_system(world: &mut World, mut cursor: Local<MessageCursor<Command
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }

@@ -309,7 +309,7 @@ fn pick_reaches_the_roll(world: &World, mover: Entity, direction: &str) -> bool 
     ) else {
         return false;
     };
-    skill_gate(content, progress, "pick_lock", "").is_none()
+    skill_gate(content, progress, world.get(mover), "pick_lock", "").is_none()
         && world
             .get::<TbaCombatant>(mover)
             .is_some_and(|combatant| combatant.position >= Position::Standing)

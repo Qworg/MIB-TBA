@@ -117,6 +117,7 @@ fn loaded() -> LoadedContent {
             publisher: None,
         },
         sections,
+        section_sources: Default::default(),
         section_files: BTreeMap::new(),
         renames: BTreeMap::new(),
         root: PathBuf::from("/shop-test"),

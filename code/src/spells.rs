@@ -48,8 +48,11 @@ use crate::combat::{
     SaveType, TbaCombatant, TbaHidden, TbaProgress, TbaRng, TbaSaves, default_class,
     mag_savingthrow,
 };
-use crate::content::{AffectDef, Position, SaveEffect, SpellDef, SpellKind, SpellTarget};
+use crate::content::{
+    AffectDef, NpcBehaviour, Position, SaveEffect, SpellDef, SpellKind, SpellTarget,
+};
 use crate::module::TbaContent;
+use crate::skills::{MSG_NO_PK, MSG_PROTECTED, npc_behaviour_contains, room_is_peaceful};
 use crate::views::{ActorView, NpcView};
 
 /// Combat rounds a cast buff lasts when the spell carries no source pulse
@@ -254,6 +257,16 @@ fn split_unquoted<'a>(
         }
     }
     None
+}
+
+/// The spell a `cast` line names, quoted or not; `None` for any other line.
+pub(crate) fn cast_spell_id(content: &TbaContent, line: &str) -> Option<SmolStr> {
+    let cast = parse_cast_line(line)?;
+    if cast.quoted {
+        resolve_spell(content, &cast.spell).map(|(id, _)| id.clone())
+    } else {
+        split_unquoted(content, &cast.spell).map(|(id, _, _)| id.clone())
+    }
 }
 
 /// Whether a spell is aimed aggressively: a hostile spell needs an explicit
@@ -510,6 +523,7 @@ pub(crate) fn plan_cast<'a>(
     let NpcView {
         npcs: npc_query,
         keys: _,
+        rooms: _,
     } = npcs;
     let Some(parsed) = parse_cast_line(line) else {
         return CastOutcome::NotCast;
@@ -558,6 +572,16 @@ pub(crate) fn plan_cast<'a>(
         return CastOutcome::Denied(format!("You do not know the spell '{spell_name}'."));
     }
 
+    // `do_cast` refuses a spell above the caster's level with the same words as
+    // one the class never learns (`spell_parser.c:541-544`).
+    if spell
+        .min_level
+        .get(caster_class.as_str())
+        .is_some_and(|level| caster_level < *level)
+    {
+        return CastOutcome::Denied("You do not know that spell!".to_owned());
+    }
+
     // Level-scaled cost (`mag_manacost`, spell_parser.c:58-62).
     let cost = mana_cost(spell, &caster_class, caster_level);
     if mana < cost as i32 {
@@ -587,7 +611,10 @@ pub(crate) fn plan_cast<'a>(
                     .filter(|(_, _, location)| Some(location.room) == room)
                     .map(|(entity, _, _)| entity),
             );
-            if !is_hostile(spell) {
+            if is_hostile(spell) {
+                // An area attack spares the other players (`pk_setting = 0`).
+                in_room.retain(|entity| !players.contains(*entity));
+            } else {
                 in_room.push(session);
             }
             in_room
@@ -672,12 +699,34 @@ pub(crate) fn plan_cast<'a>(
                     );
                 }
             }
-            None if is_hostile(spell) => {
-                return CastOutcome::Denied("Upon whom should the spell be cast?".to_owned());
-            }
+            // `TAR_FIGHT_VICT`: mid-fight, a hostile spell goes at the opponent.
+            None if is_hostile(spell) => match caster.target {
+                Some(foe) => vec![foe],
+                None => {
+                    return CastOutcome::Denied("Upon whom should the spell be cast?".to_owned());
+                }
+            },
             None => vec![session],
         },
     };
+
+    if is_hostile(spell) {
+        if targets.iter().any(|target| players.contains(*target)) {
+            return CastOutcome::Denied(MSG_NO_PK.to_owned());
+        }
+        if targets.iter().any(|target| {
+            npc_behaviour_contains(*target, NpcBehaviour::NoKill, content, &npcs.keys)
+        }) && spell.target == SpellTarget::Victim
+        {
+            return CastOutcome::Denied(MSG_PROTECTED.to_owned());
+        }
+        // `call_magic`, `spell_parser.c:199-204`.
+        if room.is_some_and(|room| room_is_peaceful(room, &npcs.rooms)) {
+            return CastOutcome::Denied(
+                "A flash of white light fills the room, dispelling your violent magic!".to_owned(),
+            );
+        }
+    }
 
     // Resolve the targets here, so the apply phase decides nothing: it reads
     // the plan's plain values.
@@ -700,7 +749,7 @@ pub(crate) fn plan_cast<'a>(
 /// stays inside the engine's system-parameter limit (16).
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct CastContext<'w, 's> {
-    pub claimed: Option<Res<'w, crate::dg::intake::commands::DgClaimed>>,
+    pub claimed: Option<Res<'w, HandledCommands>>,
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
     pub in_party: Query<'w, 's, &'static InParty>,
     pub party_entities: Query<'w, 's, &'static Party>,
@@ -741,6 +790,7 @@ pub fn handle_cast_command(
     let NpcView {
         npcs: npc_query,
         keys: _,
+        rooms: _,
     } = &npcs;
     let empty = TbaContent::default();
     let content = content.as_deref().unwrap_or(&empty);
@@ -1437,7 +1487,7 @@ pub fn cast_spell_at_level(
             progress: _,
             carried: _,
         } = &actors;
-        let NpcView { npcs, keys: _ } = &npc_view;
+        let NpcView { npcs, .. } = &npc_view;
         let wanted = normalize(spell_id);
         let Some((spell_id, spell)) = content
             .spells

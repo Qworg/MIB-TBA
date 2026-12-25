@@ -45,14 +45,14 @@ fn combat_app() -> App {
     app.init_schedule(TbaRound);
     app.add_systems(TbaRound, resolve_rounds);
     mib_tba::dg::intake::combat::register(&mut app);
-    // The engine's router marks every non-genre command handled before the
+    // The engine's router marks every non-genre command routed before the
     // pack's handlers see it, `cast` lines included.
     app.add_systems(
         Update,
         (
             (|mut reader: MessageReader<CommandReceived>, mut handled: ResMut<HandledCommands>| {
                 for msg in reader.read() {
-                    handled.mark_handled(msg.id);
+                    handled.mark_routed(msg.id);
                 }
             })
             .after(DgIntake::PreCommit)
@@ -392,8 +392,8 @@ fn a_death_trigger_runs_with_the_killer_before_the_npc_is_removed() {
         Some("1"),
         "the trigger ran for the kill"
     );
-    // A `0` return only suppresses the death cry, which the pack lacks; the
-    // victim is removed and rewarded for all the same.
+    // A `0` return only suppresses the death cry; the victim is removed and
+    // rewarded for all the same.
     assert!(app.world().get_entity(guard).is_err(), "the guard is gone");
     let defeated: Vec<_> = app
         .world_mut()
@@ -403,13 +403,6 @@ fn a_death_trigger_runs_with_the_killer_before_the_npc_is_removed() {
         .collect();
     assert_eq!(defeated, [(guard, goblin)]);
     assert_eq!(damage_events(&mut app), [(5, true)]);
-    // Only a script that returned `0` is a death cry the pack could not stop.
-    assert_eq!(
-        app.world()
-            .get_resource::<mib_tba::dg::DgLog>()
-            .map_or(0, |log| log.count("death_cry")),
-        1
-    );
 }
 
 #[test]
@@ -923,6 +916,9 @@ fn a_zone_reset_fires_reset_triggers_for_that_zones_rooms_and_load_for_its_mobs(
     });
     let mut tracker = ZoneTracker::from_zones(&content.zones);
     tracker.zones[0].age_mins = 100.0;
+    // Neither is a new world's boot reset.
+    tracker.zones[0].booted = true;
+    tracker.zones[1].booted = true;
     app.insert_resource(tracker);
 
     // `reset` counts its runs per room; the mob's `load` marks it.

@@ -14,7 +14,7 @@
 //! and reproduces the stdlib line with the engine [`perceive`] predicate
 //! applied. Every other command passes through untouched.
 
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
@@ -35,12 +35,11 @@ pub fn intercept_who(
     concealment: Query<&Concealment>,
     perception: Query<&Perception>,
     mut handled: ResMut<HandledCommands>,
-    claimed: Option<Res<DgClaimed>>,
     mut output: MessageWriter<OutputEvent>,
 ) {
     for msg in reader.read() {
         // A `command` trigger took the line over; `who` is not answered.
-        if is_claimed(claimed.as_deref(), msg.id) {
+        if is_claimed(Some(&*handled), msg.id) {
             continue;
         }
         // Login/registration input must reach the login flow untouched.

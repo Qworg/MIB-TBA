@@ -13,13 +13,11 @@
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use dg_vm::{Uid, WorldHost};
-use mib_core::prelude::CommandReceived;
+use mib_core::prelude::{CommandReceived, HandledCommands};
 use mib_protocol::command::{Command, ExitKey, PlayerInput, parse_line};
-use mib_stdlib::prelude::{
-    GroundItem, Item, Location, Npc, NpcId, NpcIndex, NpcKey, Occupants, Player, Room,
-};
+use mib_stdlib::prelude::{Item, Location, Npc, NpcId, NpcIndex, NpcKey, Occupants, Player, Room};
 
-use crate::combat::TbaRng;
+use crate::combat::{TbaCombatant, TbaRng};
 use crate::content::{Position, SpecProc, TbaItemKind};
 use crate::dg::host::EcsHost;
 use crate::dg::mobcmd::act::{To, act, act_vict};
@@ -151,10 +149,7 @@ fn room_ground_items(host: &EcsHost<'_>, room: Entity) -> Vec<Uid> {
         .entities()
         .iter()
         .copied()
-        .filter(|entity| {
-            host.world.get::<GroundItem>(*entity).is_some()
-                && host.world.get::<Item>(*entity).is_some()
-        })
+        .filter(|entity| crate::items::on_floor(host.world, *entity))
         .map(|entity| {
             let stamp = host
                 .world
@@ -274,7 +269,8 @@ fn is_trash(host: &EcsHost<'_>, item: Uid) -> bool {
     }) else {
         return false;
     };
-    def.kind == TbaItemKind::DrinkContainer || def.cost <= 10
+    !crate::items::is_fixture(host.world, entity)
+        && (def.kind == TbaItemKind::DrinkContainer || def.cost <= 10)
 }
 
 /// `castle_cleaner` (`castle.c:628`): pick up one piece of trash.
@@ -749,13 +745,49 @@ pub fn attach_spec_procs(
     }
 }
 
-/// `FixedUpdate`: run every assigned procedure once.
+/// Seconds between two runs of a procedure (`PULSE_MOBILE`).
+const MOBILE_SECONDS: f32 = 10.0;
+
+/// Seconds since the last [`spec_proc_pulse`] that ran the procedures.
+#[derive(Resource, Debug, Default)]
+pub struct TbaSpecPulse(f32);
+
+/// `FixedUpdate`: run every procedure each [`MOBILE_SECONDS`], as
+/// `mobile_activity` does. A fighting mob's also runs each combat round
+/// ([`fighting_spec_procs`]).
+pub fn spec_proc_pulse(world: &mut World) {
+    let delta = world
+        .get_resource::<Time<Fixed>>()
+        .map_or(0.0, Time::delta_secs);
+    let mut pulse = world.get_resource_or_insert_with(TbaSpecPulse::default);
+    pulse.0 += delta;
+    if pulse.0 < MOBILE_SECONDS {
+        return;
+    }
+    pulse.0 %= MOBILE_SECONDS;
+    spec_proc_system(world);
+}
+
+/// `TbaRound`: run the procedures of the mobs that are fighting, as
+/// `perform_violence` does.
+pub fn fighting_spec_procs(world: &mut World) {
+    run_procs(world, true);
+}
+
+/// Run every assigned procedure once.
 pub fn spec_proc_system(world: &mut World) {
+    run_procs(world, false);
+}
+
+fn run_procs(world: &mut World, only_fighting: bool) {
     let procs: Vec<(Entity, SpecProc)> = {
-        let mut query = world.query::<(Entity, &TbaSpecProc)>();
+        let mut query = world.query::<(Entity, &TbaSpecProc, Option<&TbaCombatant>)>();
         query
             .iter(world)
-            .map(|(entity, proc)| (entity, proc.0))
+            .filter(|(_, _, body)| {
+                !only_fighting || body.is_some_and(|body| body.position == Position::Fighting)
+            })
+            .map(|(entity, proc, _)| (entity, proc.0))
             .collect()
     };
     if procs.is_empty() {
@@ -784,6 +816,22 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn procedures_run_every_ten_seconds() {
+        let mut world = World::new();
+        world.insert_resource(Time::<Fixed>::from_hz(10.0));
+        let mut waits = Vec::new();
+        for _ in 0..101 {
+            world
+                .resource_mut::<Time<Fixed>>()
+                .advance_by(std::time::Duration::from_millis(100));
+            spec_proc_pulse(&mut world);
+            waits.push(world.resource::<TbaSpecPulse>().0);
+        }
+        let runs = waits.windows(2).filter(|pair| pair[1] < pair[0]).count();
+        assert_eq!(runs, 1);
+    }
 
     #[test]
     fn staff_and_royal_guard_follow_the_castle_vnums() {
@@ -854,6 +902,7 @@ mod integration_tests {
                     description: FormattedText::plain("A castle."),
                     num: 15000,
                     area: "tba_150".into(),
+                    region: None,
                     coord: (0, 0, 0),
                     tags: Default::default(),
                     media: Vec::new(),
@@ -865,6 +914,7 @@ mod integration_tests {
                     ambient_stamp: None,
                     ambient_phases: Default::default(),
                     ambient_weather: Default::default(),
+                    ambient_world_flags: Default::default(),
                     time: None,
                     weather_state: None,
                 },
@@ -937,6 +987,7 @@ mod integration_tests {
                     description: FormattedText::plain("A castle."),
                     num,
                     area: "tba_150".into(),
+                    region: None,
                     coord: (0, 0, 0),
                     tags: Default::default(),
                     media: Vec::new(),
@@ -948,6 +999,7 @@ mod integration_tests {
                     ambient_stamp: None,
                     ambient_phases: Default::default(),
                     ambient_weather: Default::default(),
+                    ambient_world_flags: Default::default(),
                     time: None,
                     weather_state: None,
                 },
@@ -1054,7 +1106,7 @@ pub fn intercept_block_way(world: &mut World, mut cursor: Local<MessageCursor<Co
     for msg in messages {
         if !crate::dg::out::is_playing(world, msg.session)
             || crate::dg::intake::commands::is_claimed(
-                world.get_resource::<crate::dg::intake::commands::DgClaimed>(),
+                world.get_resource::<HandledCommands>(),
                 msg.id,
             )
         {

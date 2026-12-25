@@ -48,7 +48,9 @@ use super::magic::{AFF_DETECT_INVIS, AFF_SENSE_LIFE};
 use crate::combat::{
     TbaAlignment, TbaCombatant, TbaNpcBase, TbaProgress, default_class, derive_vitals, level_for_xp,
 };
-use crate::content::{AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats};
+use crate::content::{
+    AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats, WearSlot,
+};
 use crate::equipment::{TbaEquipment, recompute_combatant_full};
 use crate::skills::{SKILL_LEARNED, skill_min_level};
 use crate::spells::{ActiveBuff, PINNED_FOREVER, TbaBuffs};
@@ -339,7 +341,7 @@ impl EcsHost<'_> {
 
     /// The pack affects that make a player's rebuild: worn item definitions
     /// and live buffs.
-    fn worn_defs(&self, entity: Entity) -> Vec<TbaItemDef> {
+    fn worn_defs(&self, entity: Entity) -> Vec<(WearSlot, TbaItemDef)> {
         let Some(content) = self.content() else {
             return Vec::new();
         };
@@ -348,10 +350,10 @@ impl EcsHost<'_> {
         };
         equipment
             .slots
-            .values()
-            .filter_map(|item| {
+            .iter()
+            .filter_map(|(slot, item)| {
                 let item = self.world.get::<Item>(*item)?;
-                content.items.get(&item.def_id).cloned()
+                Some((*slot, content.items.get(&item.def_id)?.clone()))
             })
             .collect()
     }
@@ -364,6 +366,7 @@ impl EcsHost<'_> {
             return;
         };
         let worn = self.worn_defs(entity);
+        let worn = worn.iter().map(|(slot, def)| (*slot, def));
         let next = if self.world.get::<Player>(entity).is_some() {
             let Some(progress) = self.world.get::<TbaProgress>(entity) else {
                 return;
@@ -379,14 +382,14 @@ impl EcsHost<'_> {
                 .get::<TbaBuffs>(entity)
                 .map(|buffs| buffs.affects().cloned().collect())
                 .unwrap_or_default();
-            recompute_combatant_full(&current, base, worn.iter(), buffs.iter())
+            recompute_combatant_full(&current, base, worn, buffs.iter())
         } else if let Some(base) = self.world.get::<TbaNpcBase>(entity) {
             let buffs: Vec<AffectDef> = self
                 .world
                 .get::<TbaBuffs>(entity)
                 .map(|buffs| buffs.affects().cloned().collect())
                 .unwrap_or_default();
-            recompute_combatant_full(&current, base.0.clone(), worn.iter(), buffs.iter())
+            recompute_combatant_full(&current, base.0.clone(), worn, buffs.iter())
         } else {
             return;
         };

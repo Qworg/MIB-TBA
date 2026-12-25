@@ -23,7 +23,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mib_content::prelude::{PackSection, SectionRegistry, ValidationCtx};
+use mib_content::prelude::{JsonSchema, PackSection, SectionRegistry, ValidationCtx};
 use mib_core::prelude::Dice;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{ItemId, ItemsSection, NpcId, NpcsSection, RoomId, RoomsSection};
@@ -37,7 +37,7 @@ use crate::combat::{TbaAttributes, TbaSaves};
 // ---------------------------------------------------------------------------
 
 /// A Diku attribute. Used by class definitions and by affect blocks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Attribute {
     Str,
@@ -54,7 +54,9 @@ pub enum Attribute {
 /// then lists 18; the list is authoritative and matches `ITEM_WEAR_*` in the
 /// source `structs.h`. `Take` is deliberately absent — takeability is a
 /// stdlib-level property, not a wear position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum WearSlot {
     Light,
@@ -78,7 +80,7 @@ pub enum WearSlot {
 }
 
 /// The `APPLY_*` locations an item affect can modify.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AffectLocation {
     Str,
@@ -101,7 +103,7 @@ pub enum AffectLocation {
 }
 
 /// A single `A`-block affect: `apply <location> by <modifier>`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AffectDef {
     pub location: AffectLocation,
@@ -109,7 +111,9 @@ pub struct AffectDef {
 }
 
 /// A Diku position, ordered from worst to best.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Position {
     Dead,
@@ -125,7 +129,7 @@ pub enum Position {
 }
 
 /// The mob AI flags the source world actually sets (TBA-E08).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NpcBehaviour {
     /// Attacks any visible player.
@@ -166,7 +170,7 @@ pub enum NpcBehaviour {
 }
 
 /// Circle's `GET_SEX`: 0 neutral, 1 male, 2 female (`structs.h`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TbaSex {
     /// Circle's "it" (`SEX_NEUTRAL`).
@@ -191,7 +195,7 @@ impl TbaSex {
 /// into this enum so a mob's behaviour is data, not a flag guess. Not every
 /// `MOB_SPEC`-flagged mob has one, and most assigned mobs do not carry the
 /// flag.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpecProc {
     /// `SPECIAL(guild)`: the `practice` command (`spec_procs.c:147`).
@@ -233,7 +237,7 @@ pub enum SpecProc {
 // ---------------------------------------------------------------------------
 
 /// What a zone does when its lifespan elapses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ResetMode {
     /// Never resets.
@@ -246,7 +250,7 @@ pub enum ResetMode {
 }
 
 /// The door state a `D` reset command sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DoorReset {
     Open,
@@ -257,7 +261,7 @@ pub enum DoorReset {
 /// One reset command. These are a program, not a table: `GiveItem` /
 /// `EquipItem` / `PutItem` act on the mob placed by the preceding `PlaceMob`,
 /// and are skipped when that placement did not happen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ZoneCommandKind {
     /// `M` — place a mob in a room, up to `max_in_world` copies world-wide.
@@ -315,7 +319,7 @@ pub enum ZoneCommandKind {
 ///
 /// The wrapper is `#[serde(flatten)]`, so the emitted YAML keeps the
 /// `type: <variant>` shape and gains an `if_flag` key alongside it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ZoneCommand {
     /// Circle's `if_flag`: run only when the previous command succeeded.
     #[serde(default)]
@@ -336,7 +340,7 @@ impl ZoneCommand {
 }
 
 /// One zone: bounds, reset cadence, and its reset program.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneDef {
     pub name: String,
@@ -361,7 +365,7 @@ fn default_lifespan_mins() -> u32 {
 }
 
 /// Circle's `ZONE_*` flags (`structs.h`), in bit order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneFlag {
     Closed,
@@ -374,7 +378,7 @@ pub enum ZoneFlag {
 }
 
 /// Circle's `SHOP_*` feature bits (`SHOP_NUMITEMS` .. `SHOP_NOCOMPLAIN`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ShopFlag {
     NumItems,
@@ -387,7 +391,7 @@ pub enum ShopFlag {
 }
 
 /// `tba.zones` — keyed by zone vnum.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ZonesFile {
     pub zones: BTreeMap<u32, ZoneDef>,
@@ -465,10 +469,11 @@ impl PackSection for ZonesSection {
 
 /// Diku mob statistics. Everything the source `.mob` record carries that
 /// `stdlib.npcs` does not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaNpcStats {
     /// Hit points as a dice expression (`3d8+12`), the source's native format.
+    #[schemars(with = "String")]
     pub hp: Dice,
     pub level: u32,
     #[serde(default)]
@@ -495,6 +500,7 @@ pub struct TbaNpcStats {
     /// runtime [`TbaAttackDice`](crate::combat::TbaAttackDice). `None` falls
     /// back to unarmed damage.
     #[serde(default)]
+    #[schemars(with = "Option<String>")]
     pub damage: Option<Dice>,
     /// Enhanced-mob e-spec prime attributes (`Str`/`Int`/…,
     /// `interpret_espec`, `tbamud/src/db.c:1718`).
@@ -536,7 +542,7 @@ pub struct TbaNpcStats {
 }
 
 /// `tba.npc_stats` — keyed by the `stdlib.npcs` id it describes.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaNpcStatsFile {
     pub npc_stats: BTreeMap<NpcId, TbaNpcStats>,
@@ -569,7 +575,9 @@ impl PackSection for TbaNpcStatsSection {
 /// The 24 CircleMUD item types (`ITEM_*`).
 ///
 /// `Ord` is derived so the type can key the shop buy-word map deterministically.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TbaItemKind {
     Undefined,
@@ -603,7 +611,9 @@ pub enum TbaItemKind {
 /// These are the source's `GET_OBJ_EXTRA` bits. They are carried as data even
 /// where the engine does not yet act on them, so a later drop/sell/decay pass
 /// can honour them without a re-conversion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemExtraFlag {
     Glow,
@@ -630,7 +640,9 @@ pub enum ItemExtraFlag {
 /// `GET_OBJ_AFFECT` bits. The loader's affect flags shift every bit up by one
 /// (`AFF_DONTUSE == 0`); the three placeholder bits (`DONTUSE`, `UNUSED`,
 /// `FREE`) are not modelled and are reported instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemAffectFlag {
     Blind,
@@ -656,7 +668,7 @@ pub enum ItemAffectFlag {
 }
 
 /// Diku item data layered on top of `stdlib.items`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaItemDef {
     /// The source `.obj` keyword list (the first string of the record).
@@ -699,7 +711,7 @@ pub struct TbaItemDef {
 }
 
 /// One `E` extra description on an item or room prototype.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaExtraDesc {
     /// The keyword list a player types to reach this description.
@@ -708,7 +720,7 @@ pub struct TbaExtraDesc {
 }
 
 /// `tba.items` — keyed by the `stdlib.items` id it describes.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaItemsFile {
     pub items: BTreeMap<ItemId, TbaItemDef>,
@@ -747,16 +759,18 @@ impl PackSection for TbaItemsSection {
 /// `thaco_table` and `level_exp` for `xp_table`. Both are indexed by level and
 /// keep the source's level-0 sentinel at index 0 (`100` THAC0 and `0` XP
 /// respectively), so `table[L]` is level `L`'s value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaClassDef {
     pub name: String,
     #[serde(default)]
     pub description: String,
     /// Hit points gained per level, e.g. `1d10` for a warrior.
+    #[schemars(with = "String")]
     pub hp_dice: Dice,
     /// Mana gained per level for a casting class; `None` for a non-caster.
     #[serde(default)]
+    #[schemars(with = "Option<String>")]
     pub mana_dice: Option<Dice>,
     /// Total XP required to reach each level, exactly `level_exp` from
     /// `src/class.c`. Index 0 is the level-0 sentinel (`0`); index `L` is the
@@ -787,7 +801,7 @@ pub struct TbaClassDef {
 /// because Circle registers it from a separate function — `spell_level(skill,
 /// class, level)` — rather than in the class table itself. A skill named in a
 /// class's `granted_skills` with no entry here is usable from level 1.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaClassesFile {
     pub classes: BTreeMap<SmolStr, TbaClassDef>,
@@ -873,7 +887,7 @@ impl PackSection for TbaClassesSection {
 /// generically from the spell's [`dice`](SpellDef::dice) and
 /// [`affect`](SpellDef::affect), so the catalog can carry spells whose Circle
 /// routine is not modelled yet as [`SpellKind::Utility`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpellKind {
     /// A hostile spell that rolls [`SpellDef::dice`] against its victim.
@@ -925,7 +939,7 @@ pub enum SpellKind {
 ///
 /// The bonus is `per_level * level / divisor` with C integer truncation
 /// toward zero. The neutral value (`per_level` 0) adds nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelBonus {
     /// The amount added per caster level.
@@ -961,7 +975,7 @@ impl LevelBonus {
 
 /// What a successful saving throw does to a spell, Circle's `mag_savingthrow`
 /// branches (`tbamud/src/magic.c:36-53`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SaveEffect {
     /// No save (`mag_affects` spells such as `armor`/`bless`).
@@ -975,7 +989,7 @@ pub enum SaveEffect {
 }
 
 /// Who a spell is aimed at, folded down from Circle's `TAR_*` target bits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpellTarget {
     /// The caster (`TAR_SELF_ONLY`).
@@ -1024,7 +1038,7 @@ fn default_spell_duration() -> u32 {
 /// three numbers are the `spello()` arguments (`tbamud/src/spell_parser.c:676`)
 /// and [`min_level`](Self::min_level) is the per-class learning level from
 /// `init_spell_levels()` (`tbamud/src/class.c:1589-1665`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpellDef {
     /// Display name, for example `magic missile`.
@@ -1051,6 +1065,7 @@ pub struct SpellDef {
     /// [`SpellKind::Heal`]; also applied alongside a `Damage` spell's affect
     /// (for example `chill touch`'s strength drain).
     #[serde(default)]
+    #[schemars(with = "Option<String>")]
     pub dice: Option<Dice>,
     /// The per-level damage/heal term, e.g. `earthquake`'s `+ level` or
     /// `cure light`'s `+ level / 4`. Defaults to no term.
@@ -1099,7 +1114,7 @@ pub struct SpellDef {
 
 /// `tba.spells` — keyed by the snake_case spell id (for example
 /// `magic_missile`), which is the name [`TbaClassDef::granted_skills`] uses.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpellsFile {
     pub spells: BTreeMap<SmolStr, SpellDef>,
@@ -1220,7 +1235,9 @@ fn spell_issues(spell_id: &SmolStr, spell: &SpellDef) -> Vec<(String, String)> {
 
 /// The seven `SHOP_TRADE_WITH` bits (`shop.h:78`): each names a class or
 /// alignment the keeper refuses to serve (`is_ok_char`, `shop.c:108`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ShopTrade {
     Good,
@@ -1235,7 +1252,7 @@ pub enum ShopTrade {
 /// Circle's shop opening hours (`SHOP_OPEN1/CLOSE1/OPEN2/CLOSE2`), in MUD
 /// hours 0..=23. A shop may open twice a day; the default (`0/28/0/0`) means
 /// "always open", the source convention for an unset schedule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShopHours {
     pub open1: u32,
@@ -1286,7 +1303,7 @@ impl ShopHours {
 /// order (message 0..6: no-such-item, player-lacks-item, do-not-buy,
 /// keeper-lacks-cash, player-lacks-cash, buy, sell), kept verbatim including
 /// their `%s`/`%d` specifiers so a later pass can render them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShopDef {
     /// Circle's `profit_buy` (`SHOP_BUYPROFIT`): the multiplier applied to an
@@ -1333,7 +1350,7 @@ fn is_zero_u32(value: &u32) -> bool {
 }
 
 /// `tba.shops` — keyed by the shopkeeper's `stdlib.npcs` id.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShopsFile {
     pub shops: BTreeMap<NpcId, ShopDef>,
@@ -1433,7 +1450,7 @@ fn shop_issues(
 /// The map key in [`SocialsFile`] is the social word (Circle's `command`), so it
 /// is not repeated on the struct — the same shape as `tba.shops` keying on the
 /// keeper id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TbaSocialDef {
     /// Circle's `sort_as`: the command-list sort key (usually the same word).
@@ -1526,7 +1543,7 @@ impl TbaSocialDef {
 }
 
 /// `tba.socials` — keyed by the social word.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SocialsFile {
     pub socials: BTreeMap<SmolStr, TbaSocialDef>,

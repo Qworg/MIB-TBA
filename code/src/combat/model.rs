@@ -90,7 +90,7 @@ pub const BASE_ATTRIBUTE: i32 = 13;
 /// The six Diku prime attributes, rebuilt from [`BASE_ATTRIBUTE`] plus the
 /// worn-item and buff affects. Keeping them grouped keeps a [`TbaCombatant`]
 /// literal short and makes the "base + affects" rebuild a single assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TbaAttributes {
     pub strength: i32,
     pub dexterity: i32,
@@ -230,7 +230,9 @@ impl SaveType {
 /// (`tbamud/src/class.c:160`) and is applied when a save is actually rolled.
 /// A negative modifier makes a save *better*, exactly as the source comment at
 /// `tbamud/src/magic.c:30-34` warns.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct TbaSaves {
     pub para: i32,
     pub rod: i32,

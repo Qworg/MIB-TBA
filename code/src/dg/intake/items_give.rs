@@ -11,7 +11,7 @@ use dg_vm::Uid;
 use dg_vm::dispatch::{bribe_mtrigger, give_otrigger, receive_mtrigger};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, GroundItem, Item, Location, Npc, NpcKey, Player, QuestEvent, Wallet,
+    CarriedBy, ContainedBy, GroundItem, Location, Npc, NpcKey, Player, QuestEvent, Wallet,
 };
 
 use super::common::{
@@ -21,6 +21,7 @@ use super::common::{
 use super::gate::{has_extra_flag, item_name};
 use crate::content::ItemExtraFlag;
 use crate::dg::host::EcsHost;
+use crate::dg::mobcmd::quest_item;
 use crate::module::TbaContent;
 use dg_vm::{BaseHost, WorldHost};
 
@@ -230,16 +231,28 @@ fn perform_give(host: &mut EcsHost<'_>, ch: Entity, victim: Entity, obj: Uid) {
         &format!("{giver} gives {name} to {receiver}."),
         &[victim],
     );
-    // The same event the engine's `give` raises for the player who now holds it.
-    if host.world.get::<Player>(victim).is_some()
-        && let Some(def_id) = host.world.get::<Item>(item).map(|item| item.def_id.clone())
-        && let Some(mut events) = host.world.get_resource_mut::<Messages<QuestEvent>>()
-    {
-        events.write(QuestEvent::Collected {
+    // The same events the engine's `give` raises, for both ends.
+    let npc = host.world.get::<NpcKey>(victim).map(|key| key.0.clone());
+    quest_item(host.world, ch, item, |item, units| match npc {
+        Some(npc) => QuestEvent::Delivered {
+            player: ch,
+            item,
+            npc,
+            units,
+        },
+        None => QuestEvent::Released {
+            player: ch,
+            item,
+            units,
+        },
+    });
+    quest_item(host.world, victim, item, |item, units| {
+        QuestEvent::Collected {
             player: victim,
-            item: def_id,
-        });
-    }
+            item,
+            units,
+        }
+    });
 }
 
 /// The coins a character holds.

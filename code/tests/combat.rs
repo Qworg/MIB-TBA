@@ -300,7 +300,7 @@ fn character_created_inserts_progress_vitals_and_alignment() {
     assert_eq!(progress.level, 1);
     let vitals = app.world().get::<TbaCombatant>(session).expect("vitals");
     assert!(vitals.is_alive());
-    assert_eq!(vitals.max_mana, 3, "1d4 average at level 1 rounds to 3");
+    assert_eq!(vitals.max_mana, 100, "`do_start` gives every class 100");
     assert_eq!(app.world().get::<TbaAlignment>(session).unwrap().0, 0);
     assert_eq!(
         app.world().get::<Wallet>(session).unwrap().gold,

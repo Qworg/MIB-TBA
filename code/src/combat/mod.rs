@@ -10,6 +10,7 @@ pub mod commands;
 pub mod death;
 pub mod init;
 pub mod model;
+pub mod narrate;
 pub mod progression;
 pub mod rewards;
 pub mod round;

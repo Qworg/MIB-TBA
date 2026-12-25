@@ -103,9 +103,9 @@ fn engine_stand_in(
             ),
             _ => {}
         }
-        // `route_commands` marks every raw line handled once it has run.
+        // `route_commands` marks every raw line routed once it has run.
         if matches!(msg.input, PlayerInput::RawLine(_)) {
-            handled.mark_handled(msg.id);
+            handled.mark_routed(msg.id);
         }
     }
 }
@@ -496,7 +496,7 @@ fn give_to_a_player_moves_the_object_and_tells_the_quests() {
         .drain()
         .collect();
     assert!(collected.iter().any(
-        |event| matches!(event, QuestEvent::Collected { player, item } if *player == bob && item.as_ref() == "tba_item_5")
+        |event| matches!(event, QuestEvent::Collected { player, item, .. } if *player == bob && item.as_ref() == "tba_item_5")
     ));
 }
 
@@ -2013,8 +2013,10 @@ fn commands_still_arriving_after_the_last_round_are_marked_handled() {
     assert!(s.app.world().resource::<HandledCommands>().is_handled(last));
 }
 
+/// The engine's input gate charged the rate cap before the stage ran; charging
+/// it again here would halve a player's allowance.
 #[test]
-fn commands_over_the_rate_cap_are_dropped() {
+fn the_intake_leaves_the_rate_cap_to_the_engine() {
     let mut s = scene();
     let mut config = Config::default();
     config.game.command_rate_per_sec = 0.001;
@@ -2029,14 +2031,10 @@ fn commands_over_the_rate_cap_are_dropped() {
     let c = item_carried(&mut s.app, s.alice, 9, "a green gem");
     say(&mut s.app, s.alice, "drop sword");
     say(&mut s.app, s.alice, "drop ball");
-    let said = say(&mut s.app, s.alice, "drop gem");
-    assert!(on_ground(&s.app, a) && on_ground(&s.app, b));
-    assert_eq!(
-        carried_by(&s.app, c),
-        Some(s.alice),
-        "over the cap: dropped"
-    );
-    assert!(said.contains("too quickly"), "{said}");
+    say(&mut s.app, s.alice, "drop gem");
+    for item in [a, b, c] {
+        assert!(on_ground(&s.app, item));
+    }
 }
 
 #[test]

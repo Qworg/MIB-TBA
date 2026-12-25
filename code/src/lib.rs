@@ -18,22 +18,21 @@
 //! prototypes, item prototypes) lives in the `stdlib.*` sections; the Diku
 //! domain rules live in the `tba.*` sections owned by [`content`].
 //!
-//! ## What this phase installs
+//! ## What it installs
 //!
-//! The pack skeleton and its four data models: [`ZonesSection`]
-//! (`tba.zones`), [`TbaNpcStatsSection`] (`tba.npc_stats`),
-//! [`TbaItemsSection`] (`tba.items`) and [`TbaClassesSection`]
-//! (`tba.classes`), installed as the [`TbaContent`] resource. The zone-reset
-//! interpreter, room-local aggro and Circle combat round attach to
-//! [`TbaPlugin`] in later phases.
+//! [`TbaModule`] turns the `tba.*` sections ([`content`]) into the
+//! [`TbaContent`] resource; [`TbaPlugin`] adds the systems that read it: zone
+//! resets, aggro, Circle combat, the genre commands and the DG script runtime.
 
 pub mod bank;
+pub mod body;
 pub mod clock;
 pub mod combat;
 pub mod content;
 pub mod dg;
 pub mod equipment;
 pub mod items;
+pub mod lockpick;
 pub mod mail;
 pub mod module;
 pub mod petshop;
@@ -47,6 +46,7 @@ pub mod spells;
 pub mod stealth;
 pub mod transport;
 pub mod triggers;
+pub mod verbs;
 pub mod views;
 pub mod visibility;
 pub mod zones;

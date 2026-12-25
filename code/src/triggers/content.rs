@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use mib_content::prelude::{PackSection, SectionRegistry, ValidationCtx};
+use mib_content::prelude::{JsonSchema, PackSection, SectionRegistry, ValidationCtx};
 use mib_stdlib::prelude::{ItemId, ItemsSection, NpcId, NpcsSection, RoomId, RoomsSection};
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -24,7 +24,9 @@ use smol_str::SmolStr;
 /// macro is private to `mib-stdlib`, so the pack defines its own.
 macro_rules! id_type {
     ($name:ident) => {
-        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[derive(
+            Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+        )]
         #[serde(transparent)]
         pub struct $name(pub SmolStr);
 
@@ -66,7 +68,7 @@ impl TriggerId {
 /// One DG trigger record.
 ///
 /// Which entities carry a trigger is [`TriggersFile::attachments`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerDef {
     /// The DG trigger vnum (`#<vnum>` in the `.trg` record).
@@ -124,7 +126,7 @@ impl<'a> AttachTarget<'a> {
 }
 
 /// `tba.triggers` — keyed by [`TriggerId`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggersFile {
     pub triggers: BTreeMap<TriggerId, TriggerDef>,

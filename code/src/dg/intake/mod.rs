@@ -21,10 +21,9 @@
 //! 4. [`DgIntake::PostRoute`] — the triggers that react to what happened
 //!    (`speech`, `act`, `enter`, `greet`, `entry`, `memory`).
 //!
-//! "Claimed" is recorded in [`commands::DgClaimed`](commands::DgClaimed):
-//! a system in step 1 or 2 calls `claim(world, msg)` or records the refusal,
-//! marking the command handled in the engine's `HandledCommands` for the router
-//! and recording it in `DgClaimed` for the pack's handlers.
+//! A claim is the engine's own record, [`HandledCommands::mark_handled`]: a
+//! system in step 1 or 2 calls `claim(world, msg)` or marks the refusal there,
+//! and the router and the pack's handlers both skip the command.
 
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{CommandSet, route_commands};

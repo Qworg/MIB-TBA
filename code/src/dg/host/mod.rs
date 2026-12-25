@@ -36,7 +36,7 @@ use dg_vm::types::{MudTime, ScriptMemory, VmState};
 use dg_vm::{BaseHost, Kind, Script, TrigProto, Uid, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, GroundItem, Item, Location, Npc, NpcKey, PendingBundleRestore,
+    CarriedBy, ContainedBy, Item, Location, Npc, NpcKey, Occupants, PendingBundleRestore,
     Perceiver, Perception, Player, Room, Session, SessionState, perceive,
 };
 
@@ -47,6 +47,7 @@ use super::{DgLog, DgVm, ids, mobcmd};
 use crate::combat::{TbaCombatant, TbaProgress, TbaRng};
 use crate::content::{Position, TbaItemKind, WearSlot};
 use crate::equipment::TbaEquipment;
+use crate::items::{is_fixture, on_floor};
 use crate::module::TbaContent;
 use mib_stdlib::prelude::TimeOfDay;
 
@@ -509,9 +510,7 @@ impl WorldHost for EcsHost<'_> {
 
     fn in_room(&self, uid: Uid) -> Option<Uid> {
         let entity = self.entity(uid)?;
-        let on_ground = self.world.get::<Item>(entity).is_none()
-            || self.world.get::<GroundItem>(entity).is_some();
-        if !on_ground {
+        if self.world.get::<Item>(entity).is_some() && !on_floor(self.world, entity) {
             return None;
         }
         let room = self.world.get::<Location>(entity)?.room;
@@ -538,13 +537,13 @@ impl WorldHost for EcsHost<'_> {
         let Some(room) = self.entity(room) else {
             return Vec::new();
         };
-        let lying = self.all_with::<GroundItem>().into_iter().filter(|entity| {
-            self.world.get::<Item>(*entity).is_some()
-                && self
-                    .world
-                    .get::<Location>(*entity)
-                    .is_some_and(|location| location.room == room)
-        });
+        let lying = self
+            .world
+            .get::<Occupants>(room)
+            .map(|occupants| occupants.entities().to_vec())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entity| on_floor(self.world, *entity));
         self.ordered(lying, Self::placement, false)
     }
 
@@ -684,8 +683,8 @@ impl WorldHost for EcsHost<'_> {
             .map_or(0, |def| item_type_number(def.kind))
     }
 
-    /// The take bit (the pack does not model untakeable objects) and the bit
-    /// of every slot the item's prototype lists.
+    /// The take bit, which a `fixture` lacks, and the bit of every slot the
+    /// item's prototype lists.
     fn wear_flags(&self, obj: Uid) -> u32 {
         let Some(entity) = self.entity(obj) else {
             return 0;
@@ -693,7 +692,11 @@ impl WorldHost for EcsHost<'_> {
         if self.world.get::<Item>(entity).is_none() {
             return 0;
         }
-        let mut flags = 1 << ITEM_WEAR_TAKE;
+        let mut flags = if is_fixture(self.world, entity) {
+            0
+        } else {
+            1 << ITEM_WEAR_TAKE
+        };
         if let Some(def) = self.item_def(entity) {
             for slot in &def.slots {
                 flags |= 1 << item_wear_bit(*slot);

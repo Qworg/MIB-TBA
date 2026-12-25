@@ -316,11 +316,13 @@ pub fn award_kill_rewards(
             if reward.leveled_up() {
                 if let Some(practice) = practice.as_deref_mut() {
                     let wisdom = combatant.map_or(13, |combatant| combatant.attributes.wisdom);
-                    crate::practice::award_level_practices(
-                        practice,
-                        progress.class.as_str(),
-                        wisdom,
-                    );
+                    for _ in reward.previous_level..reward.level {
+                        crate::practice::award_level_practices(
+                            practice,
+                            progress.class.as_str(),
+                            wisdom,
+                        );
+                    }
                 }
                 output.write(system_message(
                     *recipient,

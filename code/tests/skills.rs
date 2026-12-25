@@ -880,11 +880,10 @@ fn detector_can_target_a_concealed_player() {
     );
     run_game(&mut app);
 
-    assert_eq!(
-        target_of(&app, hero),
-        Some(shadow),
-        "a detector can target a concealed player"
-    );
+    // Found, and refused for being a player rather than for being unseen.
+    let said = drain_text(&mut app).join("\n");
+    assert!(said.contains("You can't attack other players"), "{said}");
+    assert_eq!(target_of(&app, hero), None);
 }
 
 #[test]

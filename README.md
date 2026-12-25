@@ -59,20 +59,20 @@ engine churn.
 
 ## Running
 
-Not yet wired. MIB currently links a game's code at **compile time**
-(`mib-server` is built with the module list baked in), and runtime dynamic game
-loading is deferred engine work (MIB `docs/deferred.md` D-37). So running this
-game needs one of:
+```sh
+cargo run --release -p mib-tba -- --config deploy/tba.toml
+telnet 127.0.0.1 4000
+```
 
-- a small binary in this repository that composes MIB's reusable
-  `mib_host::ServerBuilder` with `StdlibModule + TbaModule` — the game ships its
-  own server, which matches "the operator chooses the game"; or
-- an engine-side mechanism for selecting a game without a rebuild.
+This repository ships its own server binary: it composes MIB's reusable
+`mib_host::ServerBuilder` with `StdlibModule + TbaModule`, so running it is
+choosing the game (MIB links a game's code at compile time). It needs the MIB
+checkout beside this one. Without `MIB_PERSIST__DATABASE_URL` the game runs, but
+accounts and characters are lost when it stops. See
+[`docs/runbook.md`](docs/runbook.md) §4.
 
-This repository takes the first option: it ships its own server binary that
-composes MIB's reusable `mib_host::ServerBuilder` with `StdlibModule +
-TbaModule`, so the operator picks the game by running that binary rather than
-by rebuilding the engine. See `docs/03-tba-pack.md` §2.
+A new character is a name and a class: `warrior`, `thief`, `cleric` or
+`magic_user` (for example `Bob warrior`).
 
 ## Status
 

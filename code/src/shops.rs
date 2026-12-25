@@ -28,7 +28,7 @@ use mib_stdlib::prelude::{
 use crate::combat::commands::{broadcast, deny, text};
 use crate::combat::model::{EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaProgress};
 use crate::content::{ShopDef, ShopTrade};
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
 use crate::module::TbaContent;
 use crate::views::ActorView;
 use mib_stdlib::prelude::TimeOfDay;
@@ -139,11 +139,21 @@ fn shop_message(message: &str, player: &str, amount: u32) -> String {
     out
 }
 
+/// A line the keeper tells the customer.
+fn shop_tells(line: &str) -> String {
+    format!("The shopkeeper tells you, '{line}'")
+}
+
 /// Render a shop message by index, falling back to `fallback` when the source
 /// record carried no message there.
 fn shop_says(shop: &ShopDef, index: usize, player: &str, amount: u32, fallback: &str) -> String {
     match shop.messages.get(index) {
-        Some(message) if !message.trim().is_empty() => shop_message(message, player, amount),
+        // The source addresses a `tell`: the leading name is who it goes to.
+        Some(message) if !message.trim().is_empty() => shop_tells(&shop_message(
+            message.trim_start().strip_prefix("%s ").unwrap_or(message),
+            player,
+            amount,
+        )),
         _ => fallback.to_owned(),
     }
 }
@@ -312,7 +322,7 @@ fn plan_shop(
     // Circle's `is_open`: a closed keeper explains which close sent you away.
     if let Some(reason) = closed_reason(shop, hour) {
         return Some(ShopPlan::Refused {
-            line: reason.to_owned(),
+            line: shop_tells(reason),
             error: false,
         });
     }
@@ -323,9 +333,8 @@ fn plan_shop(
         alignments.get(session).ok(),
         progress.get(session).ok(),
     ) {
-        let actor = actor_name(players, session);
         return Some(ShopPlan::Refused {
-            line: format!("{actor} {reason}"),
+            line: shop_tells(reason),
             error: true,
         });
     }
@@ -594,7 +603,7 @@ fn apply_shop_plan(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn handle_shop_commands(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     actors: ActorView<'_, '_>,
     alignments: Query<&TbaAlignment>,
     npcs: Query<(Entity, &NpcKey, &Location)>,

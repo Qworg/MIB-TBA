@@ -32,7 +32,10 @@
 
 use dg_vm::types::trig::OTRIG_TIMER;
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Item, SaveRegistry, TimeOfDay};
+use mib_stdlib::content::ItemTag;
+use mib_stdlib::prelude::{
+    CarriedBy, ContainedBy, GroundItem, Item, ItemPlacement, Location, SaveRegistry, TimeOfDay,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::dg::script::{DgScript, DgScriptInit};
@@ -87,22 +90,26 @@ impl TbaHourTicker {
         }
     }
 
-    /// Whole MUD hours since the previous sample, consuming the sample.
+    /// Whole MUD hours since those last reported. Part of an hour is carried
+    /// over: the clock is sampled every tick, and no tick is an hour long.
     ///
     /// `time` is the engine clock; one MUD hour is 3600 world seconds whatever
     /// the content's real-time rate is. The first sample reports zero (there is
     /// no previous instant to measure from).
     pub fn due_hours(&mut self, time: &TimeOfDay) -> u32 {
         let now = time.world_epoch_secs;
-        let previous = self.last_epoch_secs.replace(now);
-        let Some(previous) = previous else {
+        let Some(previous) = self.last_epoch_secs else {
+            self.last_epoch_secs = Some(now);
             return 0;
         };
         let elapsed = now - previous;
         if !elapsed.is_finite() || elapsed < 0.0 {
+            self.last_epoch_secs = Some(now);
             return 0;
         }
-        (elapsed / WORLD_SECONDS_PER_HOUR) as u32
+        let hours = (elapsed / WORLD_SECONDS_PER_HOUR).floor();
+        self.last_epoch_secs = Some(previous + hours * WORLD_SECONDS_PER_HOUR);
+        hours as u32
     }
 }
 
@@ -197,6 +204,58 @@ pub fn register(registry: &mut SaveRegistry) {
     registry.register::<TbaItemTimer>("TbaItemTimer", mib_persist::prelude::DocKind::Item);
 }
 
+/// Whether `entity` is an object lying in a room, a fixture included (the
+/// engine puts [`GroundItem`] only on what its litter sweep may take).
+pub fn on_floor(world: &World, entity: Entity) -> bool {
+    world.get::<Item>(entity).is_some()
+        && world.get::<Location>(entity).is_some()
+        && world.get::<CarriedBy>(entity).is_none()
+        && world.get::<ContainedBy>(entity).is_none()
+}
+
+/// Whether nobody can pick `entity` up (no `ITEM_WEAR_TAKE` in the source).
+pub fn is_fixture(world: &World, entity: Entity) -> bool {
+    world
+        .get::<Item>(entity)
+        .is_some_and(|item| item.tags.contains(&ItemTag::Fixture))
+}
+
+/// Mark what a zone reset put on a floor as part of the world: it lies there
+/// until someone takes it. An undated placement is how the save says so.
+pub fn part_of_the_world(world: &mut World, entity: Entity) {
+    if let Some(mut placement) = world.get_mut::<ItemPlacement>(entity)
+        && let ItemPlacement::Ground {
+            dropped_at_unix, ..
+        } = &mut *placement
+    {
+        *dropped_at_unix = None;
+    }
+    if let Some(mut ground) = world.get_mut::<GroundItem>(entity) {
+        ground.spawned_at = f32::INFINITY;
+    }
+}
+
+/// `FixedUpdate`, before the engine's litter sweep: spare fixtures a script
+/// put down, and what [`part_of_the_world`] marked before a restart.
+pub fn spare_world_items(
+    mut landed: Query<(Entity, &Item, Option<&ItemPlacement>, &mut GroundItem), Added<GroundItem>>,
+    mut commands: Commands,
+) {
+    for (entity, item, placement, mut ground) in &mut landed {
+        if item.tags.contains(&ItemTag::Fixture) {
+            commands.entity(entity).remove::<GroundItem>();
+        } else if matches!(
+            placement,
+            Some(ItemPlacement::Ground {
+                dropped_at_unix: None,
+                ..
+            })
+        ) {
+            ground.spawned_at = f32::INFINITY;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -265,6 +324,22 @@ mod tests {
         // A long gap reports every whole hour it crossed.
         time.world_epoch_secs += WORLD_SECONDS_PER_HOUR * 3.0 + 0.5;
         assert_eq!(ticker.due_hours(&time), 3);
+    }
+
+    /// The clock is sampled every tick: hours must add up from small steps.
+    #[test]
+    fn hours_add_up_over_many_short_ticks() {
+        let mut ticker = TbaHourTicker::default();
+        let mut time = TimeOfDay {
+            world_epoch_secs: 10_000.0,
+            ..TimeOfDay::default()
+        };
+        let mut hours = ticker.due_hours(&time);
+        for _ in 0..150 {
+            time.world_epoch_secs += WORLD_SECONDS_PER_HOUR / 60.0;
+            hours += ticker.due_hours(&time);
+        }
+        assert_eq!(hours, 2, "two and a half hours in minute steps");
     }
 
     #[test]

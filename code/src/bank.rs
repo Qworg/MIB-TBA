@@ -13,10 +13,10 @@
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{BankAccount, BankId, CarriedBy, Item, Location, Player, Wallet};
 
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 
 /// The object vnums Circle assigns `bank` to (`spec_assign.c:140-148`):
@@ -92,7 +92,8 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }
@@ -106,6 +107,13 @@ pub fn handle_bank_commands(world: &mut World, mut cursor: Local<MessageCursor<C
             continue;
         };
         if !bank_here(world, msg.session) {
+            // `do_not_here`.
+            send_to_char(
+                world,
+                msg.session,
+                "Sorry, but you cannot do that here!\r\n",
+            );
+            claim_id(world, msg.id, msg.session);
             continue;
         }
         if world.get::<BankAccount>(msg.session).is_none() {

@@ -21,9 +21,13 @@ use mib_stdlib::prelude::{
     VisibilityPolicy, visible_to,
 };
 
-use crate::content::Position;
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
-use crate::views::ActorView;
+use crate::content::{NpcBehaviour, Position};
+use crate::dg::intake::commands::is_claimed;
+use crate::module::TbaContent;
+use crate::skills::{
+    MSG_NO_PK, MSG_PEACEFUL, MSG_PROTECTED, npc_behaviour_contains, room_is_peaceful,
+};
+use crate::views::{ActorView, NpcView};
 
 use super::ai::TbaAttackerMemory;
 use super::model::{TbaCombatant, TbaHidden};
@@ -162,9 +166,10 @@ pub(crate) fn broadcast(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn handle_combat_commands(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     actors: ActorView<'_, '_>,
-    npcs: Query<(Entity, &Npc, &Location)>,
+    npc_view: NpcView<'_, '_>,
+    content: Option<Res<TbaContent>>,
     hidden: StealthView<'_, '_>,
     mut combatants: Query<&mut TbaCombatant>,
     mut memories: Query<&mut TbaAttackerMemory>,
@@ -182,6 +187,9 @@ pub fn handle_combat_commands(
         progress: _,
         carried: _,
     } = &actors;
+    let NpcView { npcs, keys, rooms } = &npc_view;
+    let empty = TbaContent::default();
+    let content = content.as_deref().unwrap_or(&empty);
 
     for msg in reader.read() {
         let session = msg.session;
@@ -206,7 +214,7 @@ pub fn handle_combat_commands(
         match command {
             Command::Attack { target } => {
                 let Some(target_entity) =
-                    find_target_in_room(session, &target, players, &npcs, &hidden)
+                    find_target_in_room(session, &target, players, npcs, &hidden)
                 else {
                     deny(
                         &mut output,
@@ -217,6 +225,23 @@ pub fn handle_combat_commands(
                 };
                 if target_entity == session {
                     deny(&mut output, session, "You can't attack yourself.");
+                    continue;
+                }
+                let refusal = if players.contains(target_entity) {
+                    Some(MSG_NO_PK)
+                } else if npc_behaviour_contains(target_entity, NpcBehaviour::NoKill, content, keys)
+                {
+                    Some(MSG_PROTECTED)
+                } else if players
+                    .get(session)
+                    .is_ok_and(|(_, _, location)| room_is_peaceful(location.room, rooms))
+                {
+                    Some(MSG_PEACEFUL)
+                } else {
+                    None
+                };
+                if let Some(message) = refusal {
+                    deny(&mut output, session, message);
                     continue;
                 }
                 {
@@ -234,8 +259,8 @@ pub fn handle_combat_commands(
                 if let Ok(mut memory) = memories.get_mut(target_entity) {
                     memory.0.insert(session);
                 }
-                let actor_name = entity_name(session, players, &npcs);
-                let target_name = entity_name(target_entity, players, &npcs);
+                let actor_name = entity_name(session, players, npcs);
+                let target_name = entity_name(target_entity, players, npcs);
                 output.write(text(session, format!("You attack {target_name}!")));
                 if let Ok((_, _, location)) = players.get(session) {
                     broadcast(

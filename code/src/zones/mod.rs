@@ -17,9 +17,9 @@
 use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{
-    DoorState, Item, ItemId, Location, NpcId, NpcKey, Occupants, Player, Room, RoomIndex,
-    RoomState, find_item_def, spawn_item_carried_by_entity, spawn_item_in_container,
-    spawn_item_in_room, spawn_npc_from_content,
+    ContainerContents, DoorState, Item, ItemId, Location, NpcId, NpcKey, Occupants, PendingHolder,
+    Player, Room, RoomIndex, RoomState, find_item_def, spawn_item_carried_by_entity,
+    spawn_item_in_container, spawn_item_in_room, spawn_npc_from_content,
 };
 
 use crate::content::{DoorReset, ResetMode, WearSlot, ZoneCommandKind, ZoneDef};
@@ -41,9 +41,33 @@ impl ZoneTracker {
             zones: zones
                 .values()
                 .cloned()
-                .map(|def| ZoneState { def, age_mins: 0.0 })
+                .map(|def| ZoneState {
+                    def,
+                    age_mins: 0.0,
+                    booted: false,
+                })
                 .collect(),
         }
+    }
+
+    /// The tracker for a (re)installed world. A zone `previous` already ran
+    /// keeps its age, so a hot reload does not reset the world.
+    pub fn installed(
+        zones: &std::collections::BTreeMap<u32, ZoneDef>,
+        previous: Option<&Self>,
+    ) -> Self {
+        let mut tracker = Self::from_zones(zones);
+        for zone in &mut tracker.zones {
+            if let Some(old) = previous.and_then(|previous| {
+                previous.zones.iter().find(|old| {
+                    old.def.bot == zone.def.bot && old.def.top == zone.def.top && old.booted
+                })
+            }) {
+                zone.age_mins = old.age_mins;
+                zone.booted = true;
+            }
+        }
+        tracker
     }
 }
 
@@ -52,6 +76,9 @@ impl ZoneTracker {
 pub struct ZoneState {
     pub def: ZoneDef,
     pub age_mins: f32,
+    /// Whether the zone has had the reset `boot_db` gives every zone
+    /// (`db.c:810-813`), whatever its reset mode or age.
+    pub booted: bool,
 }
 
 /// The room-number bounds `(bot, top)` of the zones that reset during the
@@ -77,8 +104,18 @@ pub fn zone_reset_system(world: &mut World) {
     let mut tracker = world.remove_resource::<ZoneTracker>().unwrap_or_default();
     let mut resets = world.remove_resource::<ZoneResets>().unwrap_or_default();
     resets.zones.clear();
+    if tracker.zones.iter().any(|zone| !zone.booted) {
+        clear_departed_gear(world);
+    }
 
     for zone in &mut tracker.zones {
+        if !zone.booted {
+            zone.booted = true;
+            zone.age_mins = 0.0;
+            execute_zone(world, &zone.def);
+            resets.zones.push((zone.def.bot, zone.def.top));
+            continue;
+        }
         zone.age_mins += delta_mins;
         let lifespan = zone.def.lifespan_mins as f32;
         if lifespan > 0.0 && zone.age_mins < lifespan {
@@ -101,6 +138,25 @@ pub fn zone_reset_system(world: &mut World) {
 
     world.insert_resource(tracker);
     world.insert_resource(resets);
+}
+
+/// Before the first reset of a boot: remove what the mobs of the last run were
+/// carrying. The resets make new mobs with new gear, so nothing would ever claim
+/// it, and it would count against each item's world limit until the new mobs
+/// came unarmed.
+fn clear_departed_gear(world: &mut World) {
+    let mut doomed: Vec<Entity> = world
+        .query::<(Entity, &PendingHolder)>()
+        .iter(world)
+        .filter(|(_, holder)| holder.0.starts_with("npc:"))
+        .map(|(item, _)| item)
+        .collect();
+    while let Some(item) = doomed.pop() {
+        if let Some(contents) = world.get::<ContainerContents>(item) {
+            doomed.extend(contents.entities().iter().copied());
+        }
+        let _ = world.despawn(item);
+    }
 }
 
 /// Is any player inside the zone's `[bot, top]` room-number bounds?
@@ -182,6 +238,7 @@ fn execute_command(
             let spawned = under_limit(*max_in_world, || live_item_count(world, item))
                 && if let Some(def) = find_item_def(world, item) {
                     if let Some(entity) = spawn_item_in_room(world, room, item, &def) {
+                        crate::items::part_of_the_world(world, entity);
                         stamp_spawn(world, entity);
                     }
                     true

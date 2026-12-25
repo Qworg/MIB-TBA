@@ -129,13 +129,13 @@ This repository ships its own server so the operator selects the game by
 running it (MIB's own `mib-server` links `stdlib + classic-rpg` only).
 
 ```sh
-cargo run -p mib-tba -- run
+cargo run --release -p mib-tba -- --config deploy/tba.toml
 ```
 
 Binary flags:
 
 ```text
-mib-tba [--config FILE] [--packs DIR]... [run|validate-packs]
+mib-tba [--config FILE] [--packs DIR]... [run|validate-packs|migrate|backup ...]
 ```
 
 - `--config FILE` — a MIB TOML config (see the engine's
@@ -285,7 +285,10 @@ reason the item count is one higher than the source object count.
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
 | `dg::with_host` | called from the intake systems | The single DG entry point. It ensures entity ids, attaches prototype triggers in attachment order, fires `load` for each new mob/object, runs the caller's `EcsHost` closure, then — when the VM goes idle — sweeps script-extracted characters and mirrors player globals into `TbaTriggerVars`. |
-| `DgIntake::CommandGate` (`command_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The `command` triggers (world → mob → object). A non-zero return marks the command handled; `fold_handled` copies that into the engine's `HandledCommands`. |
+| `DgIntake::CommandGate` (`command_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The `command` triggers (world → mob → object). A non-zero return claims the command in the engine's `HandledCommands`; pack handlers skip a line for which `is_claimed` is true. |
+| `body::position_gate`, `body::handle_position_commands` | `Update`, `CommandSet::PreRoute`, after `CommandGate`, before `PreCommit` | `command_interpreter`'s position check for players (from the `cmd_info[]` table NPCs use), then `stand`/`sit`/`rest`/`sleep`/`wake`. |
+| `body::recover` | `FixedUpdate` | Hourly hit point, mana and movement recovery (`limits.c`), at a new character's age; hunger, thirst and poison are not modelled. |
+| `body::project_vitals` | `Update`, `GamePhase::Project` | Mirrors `TbaCombatant`/`TbaProgress` into the engine `Vitals` (prompt, GMCP, `score`). |
 | `DgIntake::PreCommit` (`precommit`, `items_intake`, `cast_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The triggers that can refuse an action: `leave`, `door`, `get`, `drop`, `give`, `receive`, `bribe`, `wear`, `remove`, `consume`, `cast`. A refusal marks the command handled. |
 | `DgIntake::PostRoute` (`speech_and_acts`, `player_logins`, `typed_arrivals`) | `Update`, `BridgeSet::Game`, after `route_commands` and the pack handlers | The triggers that react to what happened: `speech`, `act`, `enter`, `greet`, `entry`, `memory`, `login`. |
 | `observe_movement` | `FixedUpdate`, after `wander_system`/`pursuit_system`/`follow_players`, before `stamp_placement_order` | `leave` triggers for moves the game itself makes (NPC wander, pursuit, follow), so a script sees them before the placement order is restamped. |
@@ -298,7 +301,7 @@ reason the item count is one higher than the source object count.
 | `player_combatant_system` | `Update`, `BridgeSet::Game` | On `CharacterCreated`, inserts `TbaProgress` + `derive_vitals` from `tba.classes`. |
 
 Persistent player state (`SaveRegistry`, `DocKind::Player`): `TbaProgress`,
-`TbaCombatant`, `Wallet`, `TbaEquipmentSave` (equipment is relinked to live item
+`TbaCombatant`, `TbaPractice`, `Wallet`, `BankAccount`, `TbaEquipmentSave` (equipment is relinked to live item
 entities on restore), `TbaTriggerVars` (DG `remote`/`global` quest variables)
 and `TbaBuffs` (active spell buffs and their remaining rounds). Parties, the
 follow state and trigger `wait` timers are runtime-only components/resources;
