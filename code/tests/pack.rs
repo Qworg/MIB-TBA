@@ -685,3 +685,44 @@ fn dangling_trigger_attach_names_the_field_path() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn runtime_map_coordinates_follow_the_exit_layout() {
+    let mut app = boot();
+    let (temple_coord, reading_coord) = {
+        let world = app.world();
+        let index = world.resource::<RoomIndex>();
+        let temple = *index
+            .map
+            .get(&RoomId::from("tba.3001"))
+            .expect("the Temple of Midgaard");
+        let reading = *index
+            .map
+            .get(&RoomId::from("tba.3000"))
+            .expect("the Reading Room");
+        let temple_room = world
+            .get::<mib_stdlib::prelude::Room>(temple)
+            .expect("room");
+        let reading_room = world
+            .get::<mib_stdlib::prelude::Room>(reading)
+            .expect("room");
+        (temple_room.coord, reading_room.coord)
+    };
+    // The Reading Room is west of the Temple (the exit is `east` from it).
+    assert_eq!(reading_coord.0, temple_coord.0 - 1, "west is x-1");
+    assert_eq!(reading_coord.1, temple_coord.1);
+    assert_ne!(
+        temple_coord,
+        (3001, 0, 0),
+        "the fallback per-vnum line is replaced by the derived layout"
+    );
+    let world = app.world_mut();
+    let mut query = world.query::<&mib_stdlib::prelude::Room>();
+    let coords: std::collections::BTreeSet<(i32, i32, i32)> =
+        query.iter(world).map(|room| room.coord).collect();
+    assert_eq!(
+        coords.len(),
+        TBA_ROOMS,
+        "every converted room gets a unique (x, y, z) coordinate"
+    );
+}
