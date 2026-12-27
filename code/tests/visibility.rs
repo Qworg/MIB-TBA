@@ -319,6 +319,12 @@ fn who_line(payloads: &[OutboundPayload]) -> Option<String> {
         .find(|line| line.starts_with("Players online:"))
 }
 
+fn friends_line(payloads: &[OutboundPayload]) -> Option<String> {
+    texts(payloads)
+        .into_iter()
+        .find(|line| line.starts_with("Friends online:"))
+}
+
 // ---------------------------------------------------------------------------
 // The engine seam: look / Scene / GMCP
 // ---------------------------------------------------------------------------
@@ -564,6 +570,69 @@ fn who_shows_a_concealed_player_to_a_detector() {
         who_line(&drain(&mut app)).as_deref(),
         Some("Players online: Alice, Bob (2)")
     );
+}
+
+/// `who` adds a `Friends online:` line for accepted friends the asker can
+/// actually perceive: a concealed friend is not leaked through the graph, and
+/// an offline friend is not listed.
+#[test]
+fn who_lists_visible_online_friends() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app, "camp", "Camp", no_exits());
+    let alice = spawn_player(&mut app, room, "Alice", false);
+    let bob = spawn_player(&mut app, room, "Bob", false);
+    let carol = spawn_player(&mut app, room, "Carol", false);
+    let dave = spawn_player(&mut app, room, "Dave", false);
+    for (entity, account) in [(bob, 2), (carol, 3), (dave, 4)] {
+        app.world_mut()
+            .get_mut::<Player>(entity)
+            .expect("player")
+            .account_id = account;
+    }
+    app.world_mut().entity_mut(alice).insert(Friends {
+        friends: BTreeSet::from([2, 3, 4, 5]),
+        ..Default::default()
+    });
+    conceal(
+        &mut app,
+        carol,
+        Concealment {
+            hidden: true,
+            invisible: false,
+            stealth: 5,
+        },
+    );
+
+    send_line(&mut app, alice, "who");
+    run(&mut app);
+    let payloads = drain(&mut app);
+
+    assert_eq!(
+        who_line(&payloads).as_deref(),
+        Some("Players online: Alice, Bob, Dave (3)"),
+        "the hidden friend stays out of the public list"
+    );
+    assert_eq!(
+        friends_line(&payloads).as_deref(),
+        Some("Friends online: Bob, Dave (2)"),
+        "only visible online friends are listed"
+    );
+}
+
+/// Without accepted friends the friends section is absent.
+#[test]
+fn who_omits_the_friends_line_without_friends() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app, "camp", "Camp", no_exits());
+    let alice = spawn_player(&mut app, room, "Alice", false);
+    app.world_mut().entity_mut(alice).insert(Friends::default());
+
+    send_line(&mut app, alice, "who");
+    run(&mut app);
+    let payloads = drain(&mut app);
+
+    assert!(who_line(&payloads).is_some());
+    assert!(friends_line(&payloads).is_none());
 }
 
 /// The typed `Command::Who` form is intercepted just like the raw line.

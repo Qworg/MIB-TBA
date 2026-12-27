@@ -24,9 +24,9 @@ use mib_core::prelude::*;
 use mib_protocol::prelude::ExitKey;
 use mib_stdlib::content::{ItemTag, Sector};
 use mib_stdlib::prelude::{
-    CarriedBy, Concealment, Doors, Exits, InParty, Item, Location, Npc, NpcKey, Party, Perceiver,
-    Perception, Player, Room, RoomSaveId, RoomState, RoomTag, SaveWriter, Session, SessionState,
-    Wallet, perceive,
+    CarriedBy, Concealment, Doors, Exits, Friends, InParty, Item, Location, Npc, NpcKey, Party,
+    Perceiver, Perception, Player, Room, RoomSaveId, RoomState, RoomTag, SaveWriter, Session,
+    SessionState, Wallet, perceive,
 };
 
 use crate::carry;
@@ -1130,6 +1130,14 @@ fn cmd_reply(world: &mut World, session: Entity, arg: &str) -> bool {
         send_to_char(world, session, "That player is no longer here.");
         return true;
     }
+    // The stdlib `tell` route refuses a recipient who has blocked the sender;
+    // `reply` bypasses that fixed command, so the block check belongs here too.
+    if let (Some(me), Some(friends)) = (world.get::<Player>(session), world.get::<Friends>(target))
+        && friends.has_blocked(me.account_id)
+    {
+        output_error(world, session, "you cannot do that");
+        return true;
+    }
     let target_name = name_of(world, target);
     let my_name = name_of(world, session);
     let text = arg.trim();
@@ -1148,6 +1156,16 @@ fn output_chat(world: &mut World, session: Entity, text: &str) {
         output.write(OutputEvent {
             session,
             payload: OutboundPayload::text(TextChannel::Chat, text),
+        });
+    }
+}
+
+/// One Error-channel output line, matching the stdlib friends refusal.
+fn output_error(world: &mut World, session: Entity, text: &str) {
+    if let Some(mut output) = world.get_resource_mut::<Messages<OutputEvent>>() {
+        output.write(OutputEvent {
+            session,
+            payload: OutboundPayload::text(TextChannel::Error, text),
         });
     }
 }

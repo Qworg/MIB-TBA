@@ -281,7 +281,7 @@ reason the item count is one higher than the source object count.
 | `intercept_block_way` | `Update`, `CommandSet::PreRoute` (after `DgIntake::PreCommit`) | The castle `block_way` guards: Tim/Tom at the King's bedroom and Dick/David at the treasury refuse `east` for a player in their room. The line is claimed like any other pre-route refusal. |
 | `resolve_rounds`, `tick_buffs` | `TbaRound` (every 3 s on the frame clock) | Combat rounds. Deliberately **not** on `tick_hz`, so combat never forces the engine tick rate. |
 | `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_player_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `gold`/`where`/`scan`/`map`/`levels`/`title`/`split`/`order`/`enter`/`reply`/`track`/`steal`/`save`/`shout`/`holler`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock`/`steal` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `report` (no arguments, the group health report) and `leave` (no arguments, Circle's room exit) are routed away from the engine's fixed `report <player> <reason>`/`leave <channel>` forms only when bare, so the fixed commands still work. `shout` reaches awake players in the same zone and `holler` reaches everyone and costs 20 movement, both respecting `soundproof`, as in `do_gen_comm`. `save` reports and marks the player bundle dirty; a fixed-tick flush after `SaveSet` sends it to the writer (when no database is configured, the in-process `SaveMirror` gets it). `map` draws the C's ASCII map (`asciimap.c`) with the `normal`/`world` and distance arguments. `steal` uses the thief's `GET_SKILL` roll against a room target (item or coins), respects peaceful rooms and `CONFIG_PT_OFF` (players cannot be stolen from), runs the give/receive triggers and makes a caught NPC fight back. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`; `track` (thief 6, warrior 9) is a BFS trail-direction check with the thief starter 10% and the C's `rand_number(0, 101)` roll. `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
-| `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker). `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
+| `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker), and adds a visible `Friends online:` line when the asker has accepted friends online. `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
 | `dg::with_host` | called from the intake systems | The single DG entry point. It ensures entity ids, attaches prototype triggers in attachment order, fires `load` for each new mob/object, runs the caller's `EcsHost` closure, then — when the VM goes idle — sweeps script-extracted characters and mirrors player globals into `TbaTriggerVars`. |
@@ -328,8 +328,8 @@ Progression uses Circle's real tables: per-class `xp_table` / `thaco_table` in
 
 No TBA-specific environment variables exist. The pack's tunables are content
 (`content/*.yaml`). `content/stdlib.social.yaml` opts the game into D-05
-parties (`parties_enabled: true`); an operator can force them off with
-`[game.parties] enabled = false`.
+parties (`parties_enabled: true`) and D-07 friends (`friends_enabled: true`);
+an operator can force parties off with `[game.parties] enabled = false`.
 
 ---
 
@@ -405,8 +405,14 @@ These are recorded, not silent:
 - **Mail, boards and rent** are built on the MIB stdlib services (#37). Boards
   and mail are wholly stdlib now (the `board …` and `mail …` command families;
   the pack only attaches mailboxes and seeds the welcome letters). Rent keeps a
-  thin Circle front end over the stdlib escrow. The
-  **friends list** is not: it is MIB D-07 and is tracked in #38.
+  thin Circle front end over the stdlib escrow.
+- **Friends list** (MIB D-07, #38) is the stdlib social graph: `friend`,
+  `friendaccept`, `frienddecline`, `unfriend`, `block`, `unblock` and `friends`
+  (`fl`) are the engine fixed commands, the graph persists in the player bundle
+  and emits `Char.Friends` for structured clients. `content/stdlib.social.yaml`
+  opts the pack in; the pack's `who` renderer adds a visible `Friends online:`
+  section (concealed friends stay hidden) and `reply` honours the same block as
+  the stdlib `tell` path.
 - **Upstream requests:** MIB #223 (multi-line board composer), #224
   (player-follow-player) and #225 (tri-state `[game.parties]`) are in stdlib and
   the pack uses them. #222 (shop hours + `trade_with`) was kicked back to this

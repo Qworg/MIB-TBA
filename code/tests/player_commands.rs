@@ -14,8 +14,8 @@ use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::content::Sector;
 use mib_stdlib::prelude::{
-    CarriedBy, InParty, Item, ItemId, Location, Party, Player, Room, RoomId, SaveMirror, Session,
-    SessionState, Wallet, WorldClock, find_item_def, spawn_item_carried_by_entity,
+    CarriedBy, Friends, InParty, Item, ItemId, Location, Party, Player, Room, RoomId, SaveMirror,
+    Session, SessionState, Wallet, WorldClock, find_item_def, spawn_item_carried_by_entity,
     spawn_item_in_room,
 };
 use mib_tba::content::{TbaItemDef, TbaItemKind};
@@ -259,6 +259,70 @@ fn reply_answers_the_last_tell() {
     // The last tell target is still remembered; an empty reply asks for text.
     assert!(said(&out, "What is your reply?"), "{out:?}");
     let _ = bob;
+}
+
+#[test]
+fn reply_respects_a_recipients_block() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    let alice_account = play
+        .app
+        .world()
+        .get::<Player>(session)
+        .expect("player")
+        .account_id;
+    let room = play.room();
+    let bob = second_player(&mut play, room, "Bob");
+    play.app.world_mut().entity_mut(bob).insert(Friends {
+        blocked: [alice_account].into_iter().collect(),
+        ..Default::default()
+    });
+    play.app
+        .world_mut()
+        .entity_mut(session)
+        .insert(mib_tba::player_cmds::TbaLastTell(bob));
+
+    let out = play.send("reply secret");
+    assert!(
+        said(&out, "you cannot do that"),
+        "a blocked reply is refused like a blocked tell: {out:?}"
+    );
+    assert!(
+        !said(&out, "You tell Bob"),
+        "the refused reply is never delivered: {out:?}"
+    );
+}
+
+#[test]
+fn friends_commands_are_wired_in_the_pack() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    let alice_account = play
+        .app
+        .world()
+        .get::<Player>(session)
+        .expect("player")
+        .account_id;
+    let room = play.room();
+    let bob = second_player(&mut play, room, "Bob");
+    play.app
+        .world_mut()
+        .entity_mut(bob)
+        .insert(Friends::default());
+
+    let out = play.send("friend Bob");
+    assert!(said(&out, "Friend request sent to Bob."), "{out:?}");
+    assert!(
+        play.app
+            .world()
+            .get::<Friends>(bob)
+            .expect("bob's graph")
+            .requests_in
+            .contains(&alice_account),
+        "the request lands on Bob's graph"
+    );
+    let out = play.send("friends");
+    assert!(said(&out, "Friends (0)"), "{out:?}");
 }
 
 #[test]
