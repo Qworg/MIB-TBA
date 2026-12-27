@@ -2,8 +2,8 @@
 //!
 //! Players keep their facts in the pack's components: `TbaProgress` (class,
 //! level, experience), `TbaCombatant` (the vital pools, rolls, abilities,
-//! saves, position, fight target), `TbaAlignment`, `TbaGold`, `TbaBuffs` and
-//! `TbaFollowing`. NPCs have a `TbaCombatant` too, and everything else comes
+//! saves, position, fight target), `TbaAlignment`, `Wallet`, `TbaBuffs` and
+//! `Following`. NPCs have a `TbaCombatant` too, and everything else comes
 //! from the prototype in `TbaContent::npc_stats`. What the pack does not model
 //! but scripts use lives in [`chardata`]'s small components: title, practices,
 //! quest points, conditions and skill percentages ([`TbaCharExtras`]), an NPC's
@@ -38,23 +38,26 @@ use bevy::ecs::change_detection::Ref;
 use dg_vm::fields_char::{CharAbil, CharFact, CharHost, CharStat};
 use dg_vm::{BaseHost, Uid};
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Item, Npc, NpcBehaviors, Player, PlayerQuestLog, QuestId, QuestIndex};
+use mib_stdlib::prelude::{
+    Item, Npc, NpcBehaviors, Player, PlayerQuestLog, QuestId, QuestIndex, Wallet,
+};
 
 use super::EcsHost;
 use super::magic::spell_info;
 use super::magic::{AFF_DETECT_INVIS, AFF_SENSE_LIFE};
 use crate::combat::{
-    TbaAlignment, TbaCombatant, TbaGold, TbaNpcBase, TbaProgress, default_class, derive_vitals,
-    level_for_xp,
+    TbaAlignment, TbaCombatant, TbaNpcBase, TbaProgress, default_class, derive_vitals, level_for_xp,
 };
-use crate::content::{AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats};
+use crate::content::{
+    AffectDef, AffectLocation, NpcBehaviour, Position, TbaItemDef, TbaNpcStats, WearSlot,
+};
 use crate::equipment::{TbaEquipment, recompute_combatant_full};
-use crate::party::TbaFollowing;
 use crate::skills::{SKILL_LEARNED, skill_min_level};
 use crate::spells::{ActiveBuff, PINNED_FOREVER, TbaBuffs};
 use chardata::{
     TbaActFlags, TbaCharExtras, TbaDgAffects, TbaDummyMob, TbaNpcPurse, TbaUnmodelledReads,
 };
+use mib_stdlib::prelude::Following;
 
 /// `MAX_GOLD`: the most gold a character holds.
 const MAX_GOLD: i64 = 2_140_000_000;
@@ -338,7 +341,7 @@ impl EcsHost<'_> {
 
     /// The pack affects that make a player's rebuild: worn item definitions
     /// and live buffs.
-    fn worn_defs(&self, entity: Entity) -> Vec<TbaItemDef> {
+    fn worn_defs(&self, entity: Entity) -> Vec<(WearSlot, TbaItemDef)> {
         let Some(content) = self.content() else {
             return Vec::new();
         };
@@ -347,10 +350,10 @@ impl EcsHost<'_> {
         };
         equipment
             .slots
-            .values()
-            .filter_map(|item| {
+            .iter()
+            .filter_map(|(slot, item)| {
                 let item = self.world.get::<Item>(*item)?;
-                content.items.get(&item.def_id).cloned()
+                Some((*slot, content.items.get(&item.def_id)?.clone()))
             })
             .collect()
     }
@@ -363,6 +366,7 @@ impl EcsHost<'_> {
             return;
         };
         let worn = self.worn_defs(entity);
+        let worn = worn.iter().map(|(slot, def)| (*slot, def));
         let next = if self.world.get::<Player>(entity).is_some() {
             let Some(progress) = self.world.get::<TbaProgress>(entity) else {
                 return;
@@ -378,14 +382,14 @@ impl EcsHost<'_> {
                 .get::<TbaBuffs>(entity)
                 .map(|buffs| buffs.affects().cloned().collect())
                 .unwrap_or_default();
-            recompute_combatant_full(&current, base, worn.iter(), buffs.iter())
+            recompute_combatant_full(&current, base, worn, buffs.iter())
         } else if let Some(base) = self.world.get::<TbaNpcBase>(entity) {
             let buffs: Vec<AffectDef> = self
                 .world
                 .get::<TbaBuffs>(entity)
                 .map(|buffs| buffs.affects().cloned().collect())
                 .unwrap_or_default();
-            recompute_combatant_full(&current, base.0.clone(), worn.iter(), buffs.iter())
+            recompute_combatant_full(&current, base.0.clone(), worn, buffs.iter())
         } else {
             return;
         };
@@ -628,7 +632,7 @@ impl CharHost for EcsHost<'_> {
         }
     }
 
-    /// Gold is the player's `TbaGold` or the NPC's purse (the prototype's gold
+    /// Gold is the player's `Wallet` or the NPC's purse (the prototype's gold
     /// until a script changes it), experience the player's `TbaProgress.xp`
     /// or the NPC's purse. The carried weight is not `GET_WEIGHT` and the
     /// pack models neither: 0.
@@ -920,7 +924,7 @@ impl CharHost for EcsHost<'_> {
     }
 
     /// `increase_gold`: clamped to `0..=MAX_GOLD`, with the C's line when a
-    /// player reaches the maximum. A player's purse is `TbaGold`; an NPC's is
+    /// player reaches the maximum. A player's purse is `Wallet`; an NPC's is
     /// its [`TbaNpcPurse`].
     fn char_increase_gold(&mut self, ch: Uid, amt: i32) {
         self.flush_reads();
@@ -937,7 +941,7 @@ impl CharHost for EcsHost<'_> {
         } else {
             self.world
                 .entity_mut(entity)
-                .insert(TbaGold(u32::try_from(next).unwrap_or(0)));
+                .insert(Wallet::new(u64::try_from(next).unwrap_or(0)));
             if i64::from(next) == MAX_GOLD {
                 crate::dg::out::send_to_char(
                     self.world,
@@ -967,23 +971,23 @@ impl CharHost for EcsHost<'_> {
         self.character(self.uid(target)?).and_then(|e| self.uid(e))
     }
 
-    /// `ch->master`: whom the character follows (`TbaFollowing`).
+    /// `ch->master`: whom the character follows (`Following`).
     fn char_master(&self, ch: Uid) -> Option<Uid> {
         let entity = self.character(ch)?;
-        let leader = self.world.get::<TbaFollowing>(entity)?.leader;
+        let leader = self.world.get::<Following>(entity)?.leader;
         self.character(self.uid(leader)?).and_then(|e| self.uid(e))
     }
 
     /// `ch->followers->follower`: the head of the follower list. `add_follower`
     /// prepends, so the head is the follower added last: the one whose
-    /// `TbaFollowing` is newest. The pack's `follow` re-targets by changing the
+    /// `Following` is newest. The pack's `follow` re-targets by changing the
     /// component in place, which keeps its tick, so a follower that switched
     /// leaders keeps its old place in the order (an approximation).
     fn char_first_follower(&self, ch: Uid) -> Option<Uid> {
         let leader = self.character(ch)?;
         let now = self.world.read_change_tick();
-        let mut query = self.world.try_query::<(Entity, Ref<TbaFollowing>)>()?;
-        let mut head: Option<(Entity, Ref<TbaFollowing>)> = None;
+        let mut query = self.world.try_query::<(Entity, Ref<Following>)>()?;
+        let mut head: Option<(Entity, Ref<Following>)> = None;
         for (entity, following) in query.iter(self.world) {
             if following.leader != leader || !self.is_character(entity) {
                 continue;
@@ -1220,8 +1224,8 @@ impl EcsHost<'_> {
         }
         (
             self.world
-                .get::<TbaGold>(entity)
-                .map_or(0, |gold| clamp(u64::from(gold.0))),
+                .get::<Wallet>(entity)
+                .map_or(0, |gold| clamp(gold.gold)),
             self.world
                 .get::<TbaProgress>(entity)
                 .map_or(0, |progress| clamp(progress.xp)),
@@ -1293,6 +1297,9 @@ impl EcsHost<'_> {
         let Some(info) = spell_info(spell) else {
             return false;
         };
+        if info.id == "poison" && self.world.get::<crate::poison::TbaPoison>(entity).is_some() {
+            return true;
+        }
         let Some(def) = self.content().and_then(|c| c.spells.get(info.id)) else {
             return false;
         };

@@ -14,13 +14,14 @@
 //! which regenerates the base block from the new level.
 
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Location, NpcId, NpcKey, Player, Session, SessionState};
+use mib_stdlib::prelude::{
+    InParty, Location, NpcId, NpcKey, Party, Player, Session, SessionState, Wallet,
+};
 
 use crate::content::TbaClassDef;
 use crate::module::TbaContent;
-use crate::party::TbaParties;
 
-use super::model::{TbaAlignment, TbaCombatant, TbaGold, TbaProgress};
+use super::model::{TbaAlignment, TbaCombatant, TbaProgress};
 use super::progression::level_for_xp;
 use crate::content::Position;
 
@@ -123,7 +124,7 @@ impl KillReward {
 /// reward cannot de-level.
 pub fn grant_kill(
     progress: &mut TbaProgress,
-    gold: &mut TbaGold,
+    gold: &mut Wallet,
     experience: u64,
     gold_reward: u32,
     class: Option<&TbaClassDef>,
@@ -135,7 +136,7 @@ pub fn grant_kill(
         .unwrap_or(previous_level)
         .max(previous_level);
     progress.level = level;
-    gold.0 = gold.0.saturating_add(gold_reward);
+    gold.gold = gold.gold.saturating_add(u64::from(gold_reward));
     KillReward {
         experience,
         gold: gold_reward,
@@ -207,7 +208,7 @@ pub fn alignment_after_kill(killer: i32, victim: i32) -> i32 {
 ///
 /// ## Party split (issue #20)
 ///
-/// When the killer is in a [`TbaParties`] group, the NPC's experience is
+/// When the killer is in a stdlib [`Party`] (D-05), the NPC's experience is
 /// shared among the killer and the group members **present in the killer's
 /// room** (and online); gold stays with the killer. The rule is the pack's
 /// documented simple one: `share = max(1, experience / n)` where `n` is the
@@ -223,7 +224,7 @@ pub fn award_kill_rewards(
     mut players: Query<
         (
             &mut TbaProgress,
-            &mut TbaGold,
+            &mut Wallet,
             Option<&mut TbaAlignment>,
             Option<&mut crate::practice::TbaPractice>,
             Option<&TbaCombatant>,
@@ -232,7 +233,8 @@ pub fn award_kill_rewards(
     >,
     locations: Query<&Location>,
     sessions: Query<&Session>,
-    parties: Option<Res<TbaParties>>,
+    in_party: Query<&InParty>,
+    party_entities: Query<&Party>,
     content: Option<Res<TbaContent>>,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -240,15 +242,16 @@ pub fn award_kill_rewards(
     let content = content.as_deref().unwrap_or(&empty);
     for event in defeated.read() {
         let mut recipients = vec![event.killer];
-        if let (Some(parties), Some(room)) = (
-            parties.as_deref(),
-            locations
+        if let Some(room) = locations
+            .get(event.killer)
+            .ok()
+            .map(|location| location.room)
+            && let Some(party) = in_party
                 .get(event.killer)
                 .ok()
-                .map(|location| location.room),
-        ) && let Some(members) = parties.members_of(event.killer)
+                .and_then(|link| party_entities.get(link.0).ok())
         {
-            for member in members {
+            for &member in &party.members {
                 if member == event.killer || recipients.contains(&member) {
                     continue;
                 }
@@ -313,11 +316,13 @@ pub fn award_kill_rewards(
             if reward.leveled_up() {
                 if let Some(practice) = practice.as_deref_mut() {
                     let wisdom = combatant.map_or(13, |combatant| combatant.attributes.wisdom);
-                    crate::practice::award_level_practices(
-                        practice,
-                        progress.class.as_str(),
-                        wisdom,
-                    );
+                    for _ in reward.previous_level..reward.level {
+                        crate::practice::award_level_practices(
+                            practice,
+                            progress.class.as_str(),
+                            wisdom,
+                        );
+                    }
                 }
                 output.write(system_message(
                     *recipient,
@@ -364,20 +369,20 @@ mod tests {
     #[test]
     fn grant_kill_awards_and_levels() {
         let mut progress = TbaProgress::new(SmolStr::new("warrior"));
-        let mut gold = TbaGold(5);
+        let mut gold = Wallet::new(5);
         let reward = grant_kill(&mut progress, &mut gold, 100, 7, Some(&class()));
         assert_eq!(reward.experience, 100);
         assert_eq!(reward.gold, 7);
         assert_eq!(progress.xp, 100);
         assert_eq!(progress.level, 2, "100 XP is the level-2 threshold");
         assert!(reward.leveled_up());
-        assert_eq!(gold.0, 12);
+        assert_eq!(gold.gold, 12);
     }
 
     #[test]
     fn grant_kill_never_delevels_and_accumulates() {
         let mut progress = TbaProgress::new(SmolStr::new("warrior"));
-        let mut gold = TbaGold(0);
+        let mut gold = Wallet::new(0);
         // Two kills cross two thresholds: 100 -> 2, 200 more -> 3.
         grant_kill(&mut progress, &mut gold, 100, 0, Some(&class()));
         assert_eq!(progress.level, 2);
@@ -386,7 +391,7 @@ mod tests {
         assert_eq!(reward.previous_level, 2);
         assert_eq!(reward.level, 3);
         assert!(reward.leveled_up());
-        assert_eq!(gold.0, 0);
+        assert_eq!(gold.gold, 0);
     }
 
     #[test]
@@ -396,12 +401,12 @@ mod tests {
             level: 1,
             xp: 0,
         };
-        let mut gold = TbaGold(0);
+        let mut gold = Wallet::new(0);
         let reward = grant_kill(&mut progress, &mut gold, 10_000, 3, None);
         assert_eq!(progress.xp, 10_000);
         assert_eq!(progress.level, 1, "no table means no level change");
         assert!(!reward.leveled_up());
-        assert_eq!(gold.0, 3);
+        assert_eq!(gold.gold, 3);
     }
 
     #[test]

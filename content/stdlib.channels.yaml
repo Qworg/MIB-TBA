@@ -1,0 +1,14 @@
+# Circle's public channels (`do_gen_comm`, act.comm.c), on the engine's channel
+# system so mutes, blocks and reports cover them. The verbs that speak on them
+# are in stdlib.verbs.yaml. `gossip` and `grats` use the engine channels; the
+# `shout` and `holler` verbs are zone-limited and implemented by `player_cmds`,
+# so there is no realm-wide `shout` channel.
+channels:
+  gossip:
+    name: Gossip
+    description: Talk with the whole realm.
+    default_subscribed: true
+  grats:
+    name: Grats
+    description: Congratulate someone.
+    default_subscribed: true

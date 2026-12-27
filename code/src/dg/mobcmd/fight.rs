@@ -15,7 +15,7 @@ use super::movement;
 use super::world::{self, DIR_COUNT, position, room_of, to_char};
 use crate::content::Position;
 use crate::dg::host::EcsHost;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// `CONFIG_NOPERSON`.
 const NO_PERSON: &str = "No one by that name here.\r\n";
@@ -209,7 +209,7 @@ pub fn stop_follower(host: &mut EcsHost<'_>, ch: Uid) {
         act_vict(host, "$n stops following you.", true, ch, master, To::Vict);
     }
     if let Some(entity) = host.entity(ch) {
-        host.world.entity_mut(entity).remove::<TbaFollowing>();
+        host.world.entity_mut(entity).remove::<Following>();
     }
 }
 
@@ -224,7 +224,7 @@ pub fn add_follower(host: &mut EcsHost<'_>, ch: Uid, leader: Uid) {
     let Some(room) = room_of(host, leader) else {
         return;
     };
-    host.world.entity_mut(entity).insert(TbaFollowing {
+    host.world.entity_mut(entity).insert(Following {
         leader: leader_entity,
         last_room: room,
     });

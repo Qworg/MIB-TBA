@@ -29,7 +29,6 @@ use dg_vm::{BaseHost, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::*;
 use mib_tba::dg::intake::DgIntake;
-use mib_tba::dg::intake::commands::DgClaimed;
 use mib_tba::dg::intake::movement::{DgLastRoom, DgLoggedIn};
 use mib_tba::dg::script::DgProtos;
 use mib_tba::prelude::*;
@@ -52,7 +51,8 @@ fn apply_moves(
     mut reader: MessageReader<CommandReceived>,
     mut handled: ResMut<HandledCommands>,
     exits: Query<&Exits>,
-    mut locations: Query<&mut Location>,
+    locations: Query<&Location>,
+    mut commands: Commands,
 ) {
     for msg in reader.read() {
         if handled.is_handled(msg.id) {
@@ -64,12 +64,12 @@ fn apply_moves(
         {
             continue;
         }
-        // The router marks every command it routes handled.
-        handled.mark_handled(msg.id);
+        // The router marks every command it dispatches routed, not claimed.
+        handled.mark_routed(msg.id);
         let PlayerInput::Command(Command::Move { direction }) = &msg.input else {
             continue;
         };
-        let Ok(mut location) = locations.get_mut(msg.session) else {
+        let Ok(location) = locations.get(msg.session) else {
             continue;
         };
         let Some(to) = exits
@@ -79,7 +79,7 @@ fn apply_moves(
         else {
             continue;
         };
-        location.room = to;
+        commands.entity(msg.session).insert(Location { room: to });
     }
 }
 
@@ -90,12 +90,7 @@ fn intake_app() -> App {
     app.init_resource::<HandledCommands>();
     app.add_message::<CommandReceived>();
     mib_tba::dg::intake::register(&mut app);
-    app.add_systems(
-        Update,
-        apply_moves
-            .after(DgIntake::PreCommit)
-            .after(mib_tba::dg::intake::commands::fold_handled),
-    );
+    app.add_systems(Update, apply_moves.after(DgIntake::PreCommit));
     app.configure_sets(Update, DgIntake::PostRoute.after(apply_moves));
     app.add_systems(Update, intercept_who.after(DgIntake::CommandGate));
     app
@@ -187,7 +182,9 @@ fn is_handled(app: &App, id: u64) -> bool {
 }
 
 fn claimed(app: &App, id: u64) -> bool {
-    app.world().resource::<DgClaimed>().contains(CommandId(id))
+    app.world()
+        .resource::<HandledCommands>()
+        .is_claimed(CommandId(id))
 }
 
 fn room_of(app: &App, who: Entity) -> Entity {
@@ -892,9 +889,8 @@ fn an_npc_that_arrives_by_itself_fires_entry_and_enter() {
     assert!(!ran(&mut app, walker));
 
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     let (walker_id, room_id) = (uid(&mut app, walker), uid(&mut app, b));
     assert!(
@@ -913,9 +909,8 @@ fn an_npc_that_arrives_by_itself_fires_entry_and_enter() {
 
     // It stays where it is: nothing fires again.
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .set_changed();
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     assert_eq!(room_of(&app, walker), b);
 }
@@ -933,9 +928,8 @@ fn an_npc_that_arrives_by_itself_is_greeted() {
     }
     tick_pulses(&mut app, 1);
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     let (walker_id, greeter_id) = (uid(&mut app, walker), uid(&mut app, greeter));
     assert_eq!(
@@ -957,9 +951,8 @@ fn an_entry_refusal_sends_a_walking_npc_back() {
     let walker = npc(&mut app, a, 5, "the walker");
     tick_pulses(&mut app, 1);
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     assert!(ran(&mut app, b));
     assert_eq!(
@@ -982,9 +975,8 @@ fn a_move_a_script_made_does_not_fire_entry_or_enter() {
 
     // The host changes the location and stamps the mover, as a `teleport` does.
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     run(&mut app, |host| host.stamp_order(walker));
     tick_pulses(&mut app, 1);
     assert!(!ran(&mut app, walker));
@@ -1011,9 +1003,8 @@ fn a_leave_refusal_undoes_a_move_the_game_made_on_its_own() {
     let walker = npc(&mut app, a, 7, "the walker");
     tick_pulses(&mut app, 1);
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     let room_id = uid(&mut app, a);
     assert_eq!(
@@ -1037,6 +1028,7 @@ fn door_world() -> (App, Entity, Entity) {
         difficulty: 0,
         default_closed: true,
         default_locked: false,
+        relock_secs: None,
     };
     let mut doors = Doors::default();
     doors.by_dir.insert(ExitKey::North, door);
@@ -1308,6 +1300,7 @@ fn put_online(app: &mut App, who: Entity, room: Entity) {
             name: "Alice".to_owned(),
             room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
 }
@@ -1347,9 +1340,8 @@ fn a_mover_a_trigger_extracted_is_left_alone() {
     tick_pulses(&mut app, 1);
     app.world_mut().entity_mut(walker).insert(DieOnStamp);
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 2);
     assert!(
         app.world().get_entity(walker).is_err(),
@@ -1560,6 +1552,7 @@ fn locked_door_world() -> (App, Entity, Entity) {
             difficulty: 0,
             default_closed: true,
             default_locked: true,
+            relock_secs: None,
         },
     );
     app.world_mut().entity_mut(a).insert(doors);
@@ -1785,7 +1778,6 @@ fn the_time_handler_skips_a_taken_over_command() {
 fn the_skill_handler_skips_a_taken_over_command() {
     assert_skips_claimed!(mib_tba::skills::handle_skill_commands, "hide", |app| {
         app.init_resource::<VisibilityPolicy>();
-        app.init_resource::<RoomOccupants>();
         app.add_message::<PlayerDefeated>();
         app.add_message::<NpcDefeated>();
         app.add_message::<TbaDamage>();
@@ -1798,17 +1790,9 @@ fn the_social_handler_skips_a_taken_over_command() {
 }
 
 #[test]
-fn the_party_handler_skips_a_taken_over_command() {
-    assert_skips_claimed!(mib_tba::party::handle_party_commands, "group", |app| {
-        app.init_resource::<mib_tba::party::TbaParties>();
-    });
-}
-
-#[test]
 fn the_shop_handler_skips_a_taken_over_command() {
     assert_skips_claimed!(mib_tba::shops::handle_shop_commands, "list", |app| {
         app.init_resource::<VisibilityPolicy>();
-        app.init_resource::<RoomOccupants>();
     });
 }
 
@@ -1816,7 +1800,6 @@ fn the_shop_handler_skips_a_taken_over_command() {
 fn the_combat_handler_skips_a_taken_over_command() {
     assert_skips_claimed!(mib_tba::combat::handle_combat_commands, "flee", |app| {
         app.init_resource::<VisibilityPolicy>();
-        app.init_resource::<RoomOccupants>();
     });
 }
 
@@ -1841,9 +1824,8 @@ fn a_player_held_back_by_a_leave_trigger_is_shown_the_room() {
     tick_pulses(&mut app, 1);
     let _ = shown(&mut app);
     app.world_mut()
-        .get_mut::<Location>(alice)
-        .expect("location")
-        .room = b;
+        .entity_mut(alice)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 1);
     assert_eq!(room_of(&app, alice), a);
     assert!(!shown(&mut app).is_empty(), "the player is told nothing");
@@ -1874,9 +1856,8 @@ fn a_refused_leave_keeps_the_walkers_place_in_the_room() {
         .get::<mib_tba::dg::ids::DgOrder>(walker)
         .copied();
     app.world_mut()
-        .get_mut::<Location>(walker)
-        .expect("location")
-        .room = b;
+        .entity_mut(walker)
+        .insert(Location { room: b });
     tick_pulses(&mut app, 3);
     assert_eq!(room_of(&app, walker), a);
     let after = run(&mut app, |host| host.room_people(room_id));

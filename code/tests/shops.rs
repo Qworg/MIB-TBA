@@ -2,7 +2,7 @@
 //!
 //! These drive the real [`handle_shop_commands`] system against a small ECS app
 //! (the same shape `tests/spells.rs` uses), with a shopkeeper NPC, a player
-//! purse of [`TbaGold`], and the `stdlib.items` prototypes resolved through a
+//! purse of [`Wallet`], and the `stdlib.items` prototypes resolved through a
 //! [`LoadedContent`] resource. They cover the required semantics: `list` prices
 //! the stock, `buy` deducts gold and spawns a carried item, an unaffordable
 //! `buy` changes nothing, `sell` adds gold and removes the item, `value`/`sell`
@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use mib_content::prelude::{PackAsset, PackManifest, PackSection};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::*;
+use mib_tba::content::ShopDef as TbaShopDef;
 use mib_tba::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -57,7 +58,7 @@ fn content() -> TbaContent {
     ]);
     let shops = BTreeMap::from([(
         NpcId::from(SHOPKEEPER),
-        ShopDef {
+        TbaShopDef {
             buy_multiplier: 1.15,
             sell_multiplier: 0.5,
             // Buys weapons and armour only; the gem is deliberately unwanted.
@@ -84,6 +85,7 @@ fn stdlib_item(name: &str) -> ItemDef {
         name: name.to_owned(),
         description: format!("A test {name}."),
         value: Some(1),
+        quantity: 1,
         container: None,
         tags: Vec::new(),
     }
@@ -112,9 +114,12 @@ fn loaded() -> LoadedContent {
             content_root: "content".to_owned(),
             requires_mib: None,
             code: None,
+            publisher: None,
         },
         sections,
+        section_sources: Default::default(),
         section_files: BTreeMap::new(),
+        renames: BTreeMap::new(),
         root: PathBuf::from("/shop-test"),
     }])
 }
@@ -144,7 +149,7 @@ fn spawn_player(app: &mut App, room: Entity, gold: u32) -> Entity {
                 state: SessionState::Playing,
             },
             Location { room },
-            TbaGold(gold),
+            Wallet::new(u64::from(gold)),
         ))
         .id()
 }
@@ -199,8 +204,8 @@ fn text(app: &mut App) -> String {
 
 fn gold_of(app: &App, entity: Entity) -> u32 {
     app.world()
-        .get::<TbaGold>(entity)
-        .map(|gold| gold.0)
+        .get::<Wallet>(entity)
+        .map(|gold| u32::try_from(gold.gold).unwrap_or(u32::MAX))
         .unwrap_or(0)
 }
 
@@ -459,4 +464,31 @@ fn trade_restriction_refuses_a_refused_class() {
     assert_eq!(gold_of(&app, player), 100, "refused class cannot buy");
     let shown = text(&mut app);
     assert!(shown.contains("We don't serve your kind here!"), "{shown}");
+}
+
+#[test]
+fn trade_restriction_refuses_a_refused_alignment() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let player = spawn_player(&mut app, room, 100);
+    app.world_mut().entity_mut(player).insert(TbaAlignment(500));
+    spawn_shopkeeper(&mut app, room);
+    {
+        let mut content = app.world_mut().resource_mut::<TbaContent>();
+        let shop = content
+            .shops
+            .get_mut(&NpcId::from(SHOPKEEPER))
+            .expect("shop is installed");
+        shop.trade_with = vec![ShopTrade::Good];
+    }
+
+    command(&mut app, player, "buy a long sword");
+    run(&mut app);
+
+    assert_eq!(gold_of(&app, player), 100, "refused alignment cannot buy");
+    let shown = text(&mut app);
+    assert!(
+        shown.contains("Get out of here before I call the guards!"),
+        "{shown}"
+    );
 }

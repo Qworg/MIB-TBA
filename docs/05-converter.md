@@ -306,8 +306,9 @@ have no schema field (they are class rules, not world data), but they are
 **implemented as pack gameplay** in `mib_tba::skills` (GitHub issue #25). They
 are recorded once in the report's `global_drops` (`combat_skill`) so the class
 vocabulary stays traceable, with a reason that names the implementation rather
-than a non-goal: `backstab`, `kick`, `bash`, `rescue`, `assist`, `consider`.
-The per-class minimum levels live in `tba.classes.skill_levels`.
+than a non-goal: `backstab`, `kick`, `bash`, `rescue`, `assist`, `consider`,
+and `track`/`steal` (the non-combat skills with the same vocabulary). The per-class
+minimum levels live in `tba.classes.skill_levels`.
 
 ### 3.3 Items
 
@@ -319,7 +320,7 @@ The per-class minimum levels live in `tba.classes.skill_levels`.
 | type `ITEM_CONTAINER` (15), `value[0]` | `ItemDef::container.capacity` |
 | type | `ItemTag::{LightSource,Weapon,Armor,Drink(17/23),Key,Food,Boat}` |
 | type 0..23 | `TbaItemDef::kind` (`TbaItemKind`) |
-| `ITEM_WEAR_*` bits | `TbaItemDef::slots`; `TAKE` is not a slot, `FINGER`/`NECK`/`WRIST` expand to both paired slots |
+| `ITEM_WEAR_*` bits | `TbaItemDef::slots`; `TAKE` is not a slot (an object without it is tagged `fixture`: nobody can take it), `FINGER`/`NECK`/`WRIST` expand to both paired slots |
 | `value[0..3]` | `TbaItemDef::values` |
 | `A` blocks | `TbaItemDef::affects` (`APPLY_*` → `AffectLocation`) |
 | `weight/cost/rent/level` | `weight/cost/rent/min_level` |

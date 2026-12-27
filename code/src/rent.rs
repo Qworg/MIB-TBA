@@ -8,16 +8,16 @@
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, Item, Location, Player, park_player_items, restore_player_items,
+    CarriedBy, ContainedBy, Item, Location, Player, Wallet, park_player_items, restore_player_items,
 };
 
-use crate::combat::{TbaGold, WieldedWeapon};
+use crate::combat::WieldedWeapon;
 use crate::content::TbaItemDef;
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
-use crate::equipment::{TbaEquipment, TbaEquipmentSave};
+use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::spec::TbaSpecProc;
 
@@ -122,20 +122,22 @@ fn rent_cost(world: &mut World, player: Entity, factor: u32) -> (u32, usize) {
 }
 
 fn spend_gold(world: &mut World, player: Entity, amount: u32) -> bool {
-    let Some(mut gold) = world.get_mut::<TbaGold>(player) else {
+    let Some(mut gold) = world.get_mut::<Wallet>(player) else {
         return false;
     };
-    if gold.0 < amount {
+    if gold.gold < u64::from(amount) {
         return false;
     }
-    gold.0 -= amount;
+    gold.gold -= u64::from(amount);
     true
 }
 
+/// Take the worn set off for storage while keeping its persisted slot map, so
+/// the login restore can put the returned items back where they were worn.
 fn strip_worn(world: &mut World, player: Entity) {
     world
         .entity_mut(player)
-        .remove::<(TbaEquipment, TbaEquipmentSave, WieldedWeapon)>();
+        .remove::<(TbaEquipment, WieldedWeapon)>();
 }
 
 /// `Update`, after the router: `offer`/`rent` at a receptionist.
@@ -147,7 +149,8 @@ pub fn handle_rent_commands(world: &mut World, mut cursor: Local<MessageCursor<C
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }
@@ -249,14 +252,18 @@ pub fn handle_rent_commands(world: &mut World, mut cursor: Local<MessageCursor<C
 }
 
 /// `Update`: when a player enters, hand back anything parked under their
-/// account. `Added<Player>` runs once per login.
-pub fn restore_rented_items(players: Query<&Player, Added<Player>>, mut commands: Commands) {
-    for player in &players {
-        let account = player.account_id;
-        commands.queue(move |world: &mut World| {
-            let _ = restore_player_items(world, account, "rent");
-            let _ = restore_player_items(world, account, "cryo");
-        });
+/// account. `Added<Player>` runs once per login. Exclusive so the items are
+/// attached before `restore_equipment_from_save` relinks the saved worn slots
+/// in the same frame.
+pub fn restore_rented_items(world: &mut World) {
+    let accounts: Vec<u64> = world
+        .query_filtered::<&Player, Added<Player>>()
+        .iter(world)
+        .map(|player| player.account_id)
+        .collect();
+    for account in accounts {
+        let _ = restore_player_items(world, account, "rent");
+        let _ = restore_player_items(world, account, "cryo");
     }
 }
 
@@ -314,6 +321,7 @@ mod tests {
                 description: String::new(),
                 value: None,
                 tags: Vec::new(),
+                quantity: 1,
             },
             CarriedBy(player),
         ));

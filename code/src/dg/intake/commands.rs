@@ -3,22 +3,18 @@
 //! [`command_gate`] is `command_interpreter`'s trigger prologue: before a
 //! playing session's command is routed, the world, mob and object `command`
 //! triggers are offered it in that order and the first to return non-zero
-//! takes it over. A taken-over command is *claimed*: it is marked handled for
-//! the engine router and recorded in [`DgClaimed`], which the pack's own
-//! command handlers consult through [`is_claimed`].
+//! takes it over. A taken-over command is *claimed* in the engine's
+//! [`HandledCommands`], which the router and every pack handler (through
+//! [`is_claimed`]) honour.
 //!
-//! The pack handlers cannot test the engine's `HandledCommands` themselves:
-//! `route_commands` marks every command it routes handled (the genre commands
-//! excepted), so by the time a handler runs the mark says nothing about a
-//! trigger. [`DgClaimed`] therefore holds every command handled *before*
-//! routing, whoever marked it: [`fold_handled`] adds what other intake
-//! systems (an item or cast refusal in `PreCommit`) marked, so a handler
-//! that tests [`is_claimed`] honours all of them.
+//! The engine tells a claim from its own routing
+//! ([`HandledCommands::is_claimed`] against [`HandledCommands::is_routed`]),
+//! so a pack verb the router passed on is still answered here, while a line
+//! typed into a mail draft, a login line, or a line the router put back to run
+//! next frame is not.
 //!
-//! The gate and the pre-commit triggers run before the router, which cannot
-//! be asked yet whether it will drop a command for the rate limit: a flooded
-//! line is offered to them as if it were run. The `speech` triggers run after
-//! the router and skip what it did not carry out.
+//! The engine's input gate runs before all of this and drops a line over the
+//! rate cap from the stream, so a flooded line is never offered to a trigger.
 //!
 //! Every command received in a frame is offered to the gate (and to the
 //! pre-commit triggers in [`super::movement`]) before any is routed, so a
@@ -30,8 +26,6 @@
 //! [`speech_and_acts`] runs after the router: the `speech` triggers of a
 //! player's `say` (`do_say`) and the `act` triggers of a social, both in
 //! [`acts`].
-
-use std::collections::HashSet;
 
 use bevy::ecs::message::MessageCursor;
 use dg_vm::BaseHost;
@@ -48,38 +42,20 @@ use crate::dg::with_host;
 #[path = "acts.rs"]
 mod acts;
 
-/// The commands the DG intake took over this frame (a `command`, `leave` or
-/// `door` trigger refused them). Cleared by the next [`command_gate`] run.
-#[derive(Resource, Debug, Default)]
-pub struct DgClaimed(HashSet<CommandId>);
-
-impl DgClaimed {
-    /// Whether a trigger took this command over.
-    pub fn contains(&self, id: CommandId) -> bool {
-        self.0.contains(&id)
-    }
-
-    /// Record a command as taken over.
-    pub fn insert(&mut self, id: CommandId) {
-        self.0.insert(id);
-    }
+/// Whether something other than the router's ordinary dispatch owns `id`: a
+/// trigger, a pre-commit refusal, or the engine's own draft and login capture.
+/// A pack handler tests this before it acts on a command; with no
+/// [`HandledCommands`] resource nothing is claimed.
+pub fn is_claimed(handled: Option<&HandledCommands>, id: CommandId) -> bool {
+    handled.is_some_and(|handled| handled.is_claimed(id))
 }
 
-/// Whether `id` was taken over by a trigger. A pack handler tests this before
-/// it acts on a command; with no [`DgClaimed`] resource nothing is claimed.
-pub fn is_claimed(claimed: Option<&DgClaimed>, id: CommandId) -> bool {
-    claimed.is_some_and(|claimed| claimed.contains(id))
-}
-
-/// Take a command over by ID: mark it handled for the engine router, record
-/// it for the pack handlers in [`DgClaimed`], and give the player a prompt.
+/// Take a command over by ID, so neither the router nor a pack handler answers
+/// it, and give the player a prompt.
 pub fn claim_id(world: &mut World, id: CommandId, session: Entity) {
     world
-        .get_resource_or_insert_with(DgClaimed::default)
-        .insert(id);
-    if let Some(mut handled) = world.get_resource_mut::<HandledCommands>() {
-        handled.mark_handled(id);
-    }
+        .get_resource_or_insert_with(HandledCommands::default)
+        .mark_handled(id);
     if let Some(mut output) = world.get_resource_mut::<Messages<OutputEvent>>() {
         output.write(OutputEvent {
             session,
@@ -88,47 +64,21 @@ pub fn claim_id(world: &mut World, id: CommandId, session: Entity) {
     }
 }
 
-/// Take a command over: mark it handled for the engine router, record it for
-/// the pack handlers, and give the player a prompt (the line the command would
-/// have ended with).
+/// Take a command over and give the player a prompt (the line the command
+/// would have ended with).
 pub fn claim(world: &mut World, msg: &CommandReceived) {
     claim_id(world, msg.id, msg.session);
-}
-
-/// After `DgIntake::PreCommit` and before the router: record in [`DgClaimed`]
-/// every command that is already handled, whichever intake system marked it.
-pub fn fold_handled(world: &mut World, mut cursor: Local<MessageCursor<CommandReceived>>) {
-    let ids: Vec<CommandId> = {
-        let Some(messages) = world.get_resource::<Messages<CommandReceived>>() else {
-            return;
-        };
-        let Some(handled) = world.get_resource::<HandledCommands>() else {
-            return;
-        };
-        cursor
-            .read(messages)
-            .map(|msg| msg.id)
-            .filter(|id| handled.is_handled(*id))
-            .collect()
-    };
-    let mut claimed = world.get_resource_or_insert_with(DgClaimed::default);
-    for id in ids {
-        claimed.insert(id);
-    }
 }
 
 /// Whether a command was already taken over or handled before this system.
 pub(super) fn already_handled(world: &World, id: CommandId) -> bool {
     world
-        .get_resource::<DgClaimed>()
-        .is_some_and(|claimed| claimed.contains(id))
-        || world
-            .get_resource::<HandledCommands>()
-            .is_some_and(|handled| handled.is_handled(id))
+        .get_resource::<HandledCommands>()
+        .is_some_and(|handled| handled.is_handled(id))
 }
 
 /// The commands received since `cursor` last read, from playing sessions only.
-pub(super) fn playing_commands(
+pub(crate) fn playing_commands(
     world: &World,
     cursor: &mut MessageCursor<CommandReceived>,
 ) -> Vec<CommandReceived> {
@@ -268,13 +218,6 @@ pub fn command_words(input: &PlayerInput) -> Option<(String, String)> {
 /// handler runs it.
 ///
 /// Public so other intake systems can order against it.
-///
-/// A claimed command never reaches the engine router, which is where the
-/// per-session `CommandRate` bucket is spent, so it is not rate-limited. That
-/// is deliberate: the bucket guards the router's own dispatch, the gate runs
-/// before the router, and pricing a command here would charge twice every
-/// command that does go on to reach the router. The item intake, which carries
-/// some verbs out in the router's place, applies the cap itself.
 pub fn command_gate(world: &mut World, mut cursor: Local<MessageCursor<CommandReceived>>) {
     // Publish input a script forced since the last gate. Staging it (rather
     // than writing the queue directly from `force_player`) keeps it out of the
@@ -291,10 +234,6 @@ pub fn command_gate(world: &mut World, mut cursor: Local<MessageCursor<CommandRe
             messages.write(msg);
         }
     }
-    world
-        .get_resource_or_insert_with(DgClaimed::default)
-        .0
-        .clear();
     for msg in playing_commands(world, &mut cursor) {
         if already_handled(world, msg.id) {
             continue;
@@ -365,10 +304,7 @@ fn release_busy(host: &mut EcsHost<'_>, held: &[(dg_vm::Uid, u64)]) {
 /// mobs that see it ([`acts`]).
 pub fn speech_and_acts(world: &mut World, mut cursor: Local<MessageCursor<CommandReceived>>) {
     for msg in playing_commands(world, &mut cursor) {
-        let claimed = world
-            .get_resource::<DgClaimed>()
-            .is_some_and(|claimed| claimed.contains(msg.id));
-        if claimed {
+        if is_claimed(world.get_resource::<HandledCommands>(), msg.id) {
             continue;
         }
         if let PlayerInput::RawLine(line) = &msg.input
@@ -377,8 +313,7 @@ pub fn speech_and_acts(world: &mut World, mut cursor: Local<MessageCursor<Comman
             acts::social_acts(world, msg.session, &social);
             continue;
         }
-        // The router drops a command over the rate limit without marking it
-        // handled: nobody spoke.
+        // The router marks a `say` it carried out; nobody spoke otherwise.
         if !routed(world, msg.id) {
             continue;
         }
@@ -424,14 +359,8 @@ fn say_triggers(world: &mut World, speaker: Entity, text: &str) {
 
 /// Register this module's systems.
 pub fn register(app: &mut App) {
-    app.init_resource::<DgClaimed>();
+    app.init_resource::<HandledCommands>();
     app.add_systems(Update, command_gate.in_set(DgIntake::CommandGate));
-    app.add_systems(
-        Update,
-        fold_handled
-            .after(DgIntake::PreCommit)
-            .before(mib_stdlib::prelude::route_commands),
-    );
     // A `command` trigger sees `who` before the pack answers it.
     app.configure_sets(
         Update,

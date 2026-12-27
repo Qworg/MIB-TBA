@@ -22,14 +22,11 @@
 //! Circle's pressure/sky/temperature model is not reproduced digit-for-digit —
 //! it is a weighted state per zone instead (recorded in `docs/runbook.md` §8).
 //!
-//! ## Known limit
+//! ## Night darkness
 //!
-//! * The stdlib `look` darkness check reads [`Room::tags`] directly rather than
-//!   [`Room::effective_flags`](mib_stdlib::prelude::Room::effective_flags), so
-//!   the night override is the persisted runtime authority but is not yet
-//!   consulted by that particular code path (the stdlib is the engine checkout
-//!   and is out of scope here). The override still round-trips through
-//!   `DocKind::RoomState` and is what a future `look` should read.
+//! The stdlib `look`/`Scene` darkness checks read [`Room::effective_flags`], so
+//! the override this module writes is what the renderer consults; it also
+//! round-trips through `DocKind::RoomState`.
 //!
 //! ## Persistence
 //!
@@ -43,7 +40,7 @@ use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{DayPhase, Room, RoomState, RoomTag, Session, SessionState, TimeOfDay};
 
 use crate::combat::commands::text;
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
 
 /// Circle's `weekdays` (`tbamud/src/constants.c:827`), indexed by
 /// `((35 * month) + day) % 7`.
@@ -128,7 +125,7 @@ pub fn circle_calendar(time: &TimeOfDay) -> (u32, u32, u32) {
 /// `Update` in `BridgeSet::Game`: answer a raw `time` line from the clock.
 pub fn handle_time_command(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     sessions: Query<&Session>,
     clock: Option<Res<TimeOfDay>>,
     mut output: MessageWriter<OutputEvent>,
@@ -173,7 +170,8 @@ fn is_time_line(line: &str) -> bool {
 /// [`Room::tags`] and the runtime override in [`RoomState::flags`], and
 /// [`Room::effective_flags`](mib_stdlib::prelude::Room::effective_flags)
 /// combines them; this system writes only the override, and only for rooms
-/// tagged [`RoomTag::Outdoor`], so:
+/// tagged [`RoomTag::Outdoor`] outside the lit `SECT_CITY` and `SECT_INSIDE`
+/// (`room_is_dark`, `utils.c:924`), so:
 ///
 /// * an authored `Dark` room is left alone (permanently dark), and
 /// * at night an outdoor room gets `flags[Dark] = true`; during the day the
@@ -194,7 +192,13 @@ pub fn apply_night_darkness(
     // (`docs`/`content/stdlib.time.yaml`: dawn 5, day 6, dusk 21, night 22).
     let night = clock.phase == DayPhase::Night;
     for (room, mut state) in &mut rooms {
-        if room.tags.contains(&RoomTag::Dark) || !room.tags.contains(&RoomTag::Outdoor) {
+        if room.tags.contains(&RoomTag::Dark)
+            || !room.tags.contains(&RoomTag::Outdoor)
+            || matches!(
+                room.sector,
+                mib_stdlib::content::Sector::City | mib_stdlib::content::Sector::Inside
+            )
+        {
             continue;
         }
         let current = state.flags.get(&RoomTag::Dark).copied();
@@ -223,6 +227,7 @@ mod tests {
             description: FormattedText::default(),
             num: 1,
             area: "test".into(),
+            region: None,
             coord: (0, 0, 0),
             tags: tags.iter().copied().collect(),
             media: Vec::new(),
@@ -234,6 +239,7 @@ mod tests {
             ambient_stamp: None,
             ambient_phases: Default::default(),
             ambient_weather: Default::default(),
+            ambient_world_flags: Default::default(),
             time: None,
             weather_state: None,
         }

@@ -350,7 +350,7 @@ spells:
     min_level:
       magic_user: 10
       cleric: 3
-    target: self
+    target: victim
     min_position: standing
 
   # src/spell_parser.c:815-816, MAG_DAMAGE, magic.c:244-253.

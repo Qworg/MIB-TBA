@@ -10,6 +10,7 @@ pub mod commands;
 pub mod death;
 pub mod init;
 pub mod model;
+pub mod narrate;
 pub mod progression;
 pub mod rewards;
 pub mod round;
@@ -25,12 +26,11 @@ pub use death::{
 };
 pub use init::{
     TbaNpcBase, default_class, fallback_combatant, npc_combatant_from_stats, npc_combatant_system,
-    player_combatant_system, resolve_class_key,
+    player_combatant_system, resolve_class_key, restore_fighting_without_target,
 };
 pub use model::{
     BASE_ATTRIBUTE, EVIL_ALIGNMENT, GOOD_ALIGNMENT, SaveType, TbaAlignment, TbaAttackDice,
-    TbaAttributes, TbaCombatant, TbaGold, TbaHidden, TbaProgress, TbaSaves, TbaSneaking,
-    WieldedWeapon,
+    TbaAttributes, TbaCombatant, TbaHidden, TbaProgress, TbaSaves, TbaSneaking, WieldedWeapon,
 };
 pub use progression::{
     BASE_MOVE, MOVE_PER_LEVEL, NAKED_ARMOR_CLASS, TbaRng, derive_vitals, level_for_xp,

@@ -1,0 +1,22 @@
+# The Builder Academy game server.
+#
+#   cargo run --release -p mib-tba -- --config deploy/tba.toml
+#
+# The pack list is not here: the binary loads the engine's stdlib and this
+# repository, and `--packs` overrides both. Everything omitted keeps the
+# engine's default (MIB `docs/config-reference.md`).
+#
+# Secrets come from the environment, never this file:
+#   MIB_PERSIST__DATABASE_URL   postgres://user:pass@host:5432/mib
+#                               (unset: accounts and characters are lost on exit)
+#   MIB_JWT_SECRET              32+ random bytes, required in production
+
+[telnet]
+bind_addr = "127.0.0.1:4000"
+
+[gateway]
+bind_addr = "127.0.0.1:8080"
+
+[game]
+# Circle has no wait after a failed `pick`; the engine's default is 10 seconds.
+pick_retry_secs = 0

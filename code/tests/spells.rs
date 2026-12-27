@@ -428,6 +428,7 @@ fn loaded() -> LoadedContent {
             name: "a waybread".to_owned(),
             description: "Some waybread has been put here.".to_owned(),
             value: Some(50),
+            quantity: 1,
             container: None,
             tags: vec![ItemTag::Food],
         },
@@ -447,9 +448,12 @@ fn loaded() -> LoadedContent {
             content_root: "content".to_owned(),
             requires_mib: None,
             code: None,
+            publisher: None,
         },
         sections,
+        section_sources: Default::default(),
         section_files: BTreeMap::new(),
+        renames: BTreeMap::new(),
         root: PathBuf::from("/spell-test"),
     }])
 }
@@ -862,7 +866,7 @@ fn lethal_damage_spell_despawns_an_npc() {
 }
 
 #[test]
-fn lethal_damage_spell_defeats_a_player() {
+fn a_hostile_spell_at_a_player_is_refused_and_costs_nothing() {
     let mut app = test_app();
     let room = spawn_room(&mut app);
     let caster = spawn_player(&mut app, room, "Merlin", "mage", 50);
@@ -872,11 +876,9 @@ fn lethal_damage_spell_defeats_a_player() {
     cast(&mut app, caster, "cast 'magic missile' Victim");
     run_game(&mut app);
 
-    assert_eq!(drain_defeats(&mut app), vec![victim]);
-    let vitals = combatant_of(&app, victim);
-    assert_eq!(vitals.hp, 0);
-    assert_eq!(vitals.position, Position::Dead);
-    assert_eq!(combatant_of(&app, caster).mana, 40);
+    assert!(drain_defeats(&mut app).is_empty());
+    assert_eq!(combatant_of(&app, victim).hp, 1);
+    assert_eq!(combatant_of(&app, caster).mana, 50);
 }
 
 #[test]
@@ -1346,6 +1348,7 @@ fn tagged_room(app: &mut App, num: u32, tags: &[RoomTag]) -> Entity {
             description: FormattedText::plain("A room."),
             num,
             area: "tba_0".into(),
+            region: None,
             coord: (0, 0, 0),
             tags: tags.iter().copied().collect(),
             media: Vec::new(),
@@ -1357,6 +1360,7 @@ fn tagged_room(app: &mut App, num: u32, tags: &[RoomTag]) -> Entity {
             ambient_stamp: None,
             ambient_phases: Default::default(),
             ambient_weather: Default::default(),
+            ambient_world_flags: Default::default(),
             time: None,
             weather_state: None,
         })
@@ -1495,10 +1499,17 @@ fn group_recall_takes_the_party_and_leaves_everyone_else() {
     let friend = spawn_player(&mut app, far, "Friend", "mage", 100);
     let stranger = spawn_player(&mut app, far, "Stranger", "mage", 100);
     {
-        let mut parties = TbaParties::default();
-        assert!(parties.create(mage));
-        assert!(parties.add_member(mage, friend));
-        app.insert_resource(parties);
+        let party = app
+            .world_mut()
+            .spawn(Party {
+                leader: mage,
+                members: vec![mage, friend],
+                formed_at: 0.0,
+            })
+            .id();
+        for member in [mage, friend] {
+            app.world_mut().entity_mut(member).insert(InParty(party));
+        }
     }
 
     cast(&mut app, mage, "cast 'group recall'");
@@ -1608,10 +1619,17 @@ fn party_fixture() -> (App, Entity, Entity, Entity) {
     let mage = spawn_player(&mut app, here, "Mage", "mage", 100);
     let friend = spawn_player(&mut app, here, "Friend", "mage", 100);
     let stranger = spawn_player(&mut app, here, "Stranger", "mage", 100);
-    let mut parties = TbaParties::default();
-    assert!(parties.create(mage));
-    assert!(parties.add_member(mage, friend));
-    app.insert_resource(parties);
+    let party = app
+        .world_mut()
+        .spawn(Party {
+            leader: mage,
+            members: vec![mage, friend],
+            formed_at: 0.0,
+        })
+        .id();
+    for member in [mage, friend] {
+        app.world_mut().entity_mut(member).insert(InParty(party));
+    }
     (app, mage, friend, stranger)
 }
 
@@ -1756,6 +1774,7 @@ fn identify_reports_the_items_values() {
             description: "A trinket.".to_owned(),
             value: Some(7),
             tags: Vec::new(),
+            quantity: 1,
         },
         CarriedBy(player),
     ));

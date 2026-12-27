@@ -54,10 +54,19 @@ mod table;
 pub(crate) mod world;
 
 pub(crate) use table::DoorCmd;
+pub(crate) use table::DropMode;
 use table::{COMMANDS, Handler};
 
 pub use fight::{add_follower, circle_follow, stop_follower};
 pub use world::TbaNpcGold;
+
+/// Run `do_drop` for `drop`, `junk` or `donate` on a player or NPC entity.
+pub(crate) fn drop_verb(host: &mut EcsHost<'_>, ch: Entity, line: &str, mode: DropMode) {
+    let Some(uid) = host.uid(ch) else {
+        return;
+    };
+    item::do_drop(host, uid, line, mode);
+}
 
 /// `command_interpreter(ch, line)`: have `ch` perform an ordinary game command.
 pub fn mud_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) {
@@ -118,6 +127,32 @@ pub fn mud_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) {
         return;
     }
     run_handler(host, ch, cmd, rest);
+}
+
+/// The position a player needs for the command named exactly `word`, or `None`
+/// when `cmd_info[]` has no such mortal command.
+pub fn minimum_position(word: &str) -> Option<i32> {
+    COMMANDS
+        .iter()
+        .find(|cmd| cmd.name == word && cmd.min_level < table::LVL_IMMORT)
+        .map(|cmd| cmd.min_position)
+}
+
+pub use world::{position_number, quest_item};
+
+/// Run `line` for `ch` when it is `stand`, `sit`, `rest`, `sleep` or `wake`;
+/// returns whether it was. The caller has already checked the position.
+pub fn position_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) -> bool {
+    let (word, rest) = any_one_arg(skip_spaces(line));
+    match word.as_str() {
+        "stand" => position::do_stand(host, ch),
+        "sit" => position::do_sit(host, ch, rest),
+        "rest" => position::do_rest(host, ch),
+        "sleep" => position::do_sleep(host, ch),
+        "wake" => position::do_wake(host, ch, rest),
+        _ => return false,
+    }
+    true
 }
 
 /// Whether the character's position allows a command needing `minimum`; the

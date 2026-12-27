@@ -53,17 +53,17 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::ecs::system::SystemState;
+use dg_vm::Uid;
 use dg_vm::dispatch::{
     cast_mtrigger, cast_otrigger, cast_wtrigger, damage_mtrigger, death_mtrigger, fight_mtrigger,
     hitprcnt_mtrigger,
 };
-use dg_vm::{BaseHost, Uid};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{Npc, SessionState};
 
 use super::DgIntake;
-use crate::combat::TbaCombatant;
 use crate::combat::commands::{StealthView, broadcast, text};
+use crate::combat::{TbaCombatant, narrate};
 use crate::content::Position;
 use crate::dg::host::EcsHost;
 use crate::dg::script::DgDead;
@@ -132,9 +132,6 @@ pub fn death(host: &mut EcsHost<'_>, victim: Entity, killer: Entity) -> bool {
         .map(|mut combatant| combatant.position = Position::Standing)
         .is_some();
     let result = death_mtrigger(host, dying, killer);
-    if result == 0 {
-        host.unsupported("death_cry", "the pack has no death cry to suppress");
-    }
     if was_dead
         && let Some(mut combatant) = host.world.get_mut::<TbaCombatant>(victim)
         && combatant.position == Position::Standing
@@ -152,9 +149,11 @@ pub fn finish_kill(world: &mut World, victim: Entity, killer: Entity) {
         return;
     }
     with_host(world, |host| {
-        death(host, victim, killer);
+        let cry = death(host, victim, killer);
+        narrate::died(host, victim, cry);
     });
     if world.get::<Npc>(victim).is_some() {
+        narrate::leave_corpse(world, victim);
         world.despawn(victim);
     }
 }
@@ -188,10 +187,6 @@ struct PendingCast {
 /// The `cast` lines [`cast_gate`] took over this frame: a `cast` trigger
 /// refused the spell, or a `command` trigger had already taken the line.
 /// Cleared at the start of every gate run; the spell handler skips these.
-///
-/// A separate record rather than `HandledCommands`, because the engine's
-/// router marks every non-genre command (a `cast` line included) handled
-/// before the pack's handlers run.
 #[derive(Resource, Default, Debug)]
 pub struct RefusedCasts {
     ids: HashSet<CommandId>,
@@ -343,15 +338,9 @@ pub fn cast_gate(world: &mut World, mut state: Local<Option<SystemState<GatePara
         return;
     };
     record.ids.extend(refused.iter().map(|cast| cast.id));
-    let mut claimed =
-        world.get_resource_or_insert_with(crate::dg::intake::commands::DgClaimed::default);
+    let mut handled = world.get_resource_or_insert_with(HandledCommands::default);
     for cast in &refused {
-        claimed.insert(cast.id);
-    }
-    if let Some(mut handled) = world.get_resource_mut::<HandledCommands>() {
-        for cast in &refused {
-            handled.mark_handled(cast.id);
-        }
+        handled.mark_handled(cast.id);
     }
     let Ok((_, _, actors, npcs, _, _, _, mut output)) = state.get_mut(world) else {
         return;

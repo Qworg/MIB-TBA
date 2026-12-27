@@ -97,6 +97,7 @@ fn door(
             difficulty: 0,
             default_closed: closed,
             default_locked: locked,
+            relock_secs: None,
         },
     );
     world.get_mut::<RoomState>(room).unwrap().doors.insert(
@@ -151,21 +152,16 @@ fn target_of(app: &App, who: Entity) -> Option<Entity> {
 fn container(app: &mut App, room: Entity, vnum: u32, name: &str) -> Entity {
     define_item(app, vnum, TbaItemKind::Container, &[], &[name]);
     let chest = item_on_ground(app, room, vnum, name);
-    app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: Vec::new(),
-    });
+    app.world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     chest
 }
 
 fn put_inside(app: &mut App, chest: Entity, vnum: u32, name: &str) -> Entity {
-    let item = item_inside(app, chest, vnum, name);
-    app.world_mut()
-        .get_mut::<Container>(chest)
-        .unwrap()
-        .contents
-        .push(item);
-    item
+    // `item_inside` inserts `ContainedBy`, which is the container's
+    // `ContainerContents` relationship target.
+    item_inside(app, chest, vnum, name)
 }
 
 fn social(
@@ -837,8 +833,8 @@ fn on_ground_in(app: &App, item: Entity) -> Option<Entity> {
 
 fn gold_of(app: &App, who: Entity) -> u32 {
     app.world()
-        .get::<TbaGold>(who)
-        .map(|g| g.0)
+        .get::<Wallet>(who)
+        .map(|g| u32::try_from(g.gold).unwrap_or(u32::MAX))
         .or_else(|| {
             app.world()
                 .get::<mib_tba::dg::mobcmd::TbaNpcGold>(who)
@@ -903,10 +899,8 @@ fn get_from_a_container_and_put_into_one() {
     assert!(
         s.app
             .world()
-            .get::<Container>(chest)
-            .unwrap()
-            .contents
-            .is_empty(),
+            .get::<ContainerContents>(chest)
+            .is_none_or(|contents| contents.entities().is_empty()),
         "the container forgets it"
     );
     assert_eq!(texts(&mut s.app), ["Guard gets a ring from chest."]);
@@ -917,8 +911,11 @@ fn get_from_a_container_and_put_into_one() {
         Some(chest)
     );
     assert_eq!(
-        s.app.world().get::<Container>(chest).unwrap().contents,
-        vec![ring]
+        s.app
+            .world()
+            .get::<ContainerContents>(chest)
+            .map(ContainerContents::entities),
+        Some(&[ring][..])
     );
     assert_eq!(texts(&mut s.app), ["Guard puts a ring in chest."]);
     cmd(&mut s.app, s.guard_id, "put ring chest");
@@ -1808,31 +1805,24 @@ fn a_greet_trigger_that_refuses_sends_the_mover_back() {
 }
 
 #[test]
-fn npc_followers_walk_the_exit_themselves_and_players_are_left_to_the_follow_system() {
+fn npc_followers_walk_the_exit_themselves_and_players_are_left_to_the_follow_pass() {
     let mut d = doorway(false, false);
     let clerk = npc(&mut d.s.app, d.s.room, 2, "Clerk");
     let clerk_id = uid(&mut d.s.app, clerk);
     let _ = clerk_id;
-    d.s.app.world_mut().entity_mut(clerk).insert(TbaFollowing {
+    d.s.app.world_mut().entity_mut(clerk).insert(Following {
         leader: d.s.guard,
         last_room: d.s.room,
     });
-    d.s.app
-        .world_mut()
-        .entity_mut(d.s.alice)
-        .insert(TbaFollowing {
-            leader: d.s.guard,
-            last_room: d.s.room,
-        });
+    d.s.app.world_mut().entity_mut(d.s.alice).insert(Following {
+        leader: d.s.guard,
+        last_room: d.s.room,
+    });
     cmd(&mut d.s.app, d.s.guard_id, "north");
     assert_eq!(room_of(&d.s.app, clerk), d.north);
     assert_eq!(room_of(&d.s.app, d.s.alice), d.s.room);
     assert_eq!(
-        d.s.app
-            .world()
-            .get::<TbaFollowing>(clerk)
-            .unwrap()
-            .last_room,
+        d.s.app.world().get::<Following>(clerk).unwrap().last_room,
         d.north,
         "the follow system must not drag it a second time"
     );
@@ -1842,7 +1832,7 @@ fn npc_followers_walk_the_exit_themselves_and_players_are_left_to_the_follow_sys
 fn a_follower_that_is_not_standing_stays_behind() {
     let mut d = doorway(false, false);
     let clerk = npc(&mut d.s.app, d.s.room, 2, "Clerk");
-    d.s.app.world_mut().entity_mut(clerk).insert(TbaFollowing {
+    d.s.app.world_mut().entity_mut(clerk).insert(Following {
         leader: d.s.guard,
         last_room: d.s.room,
     });
@@ -2003,7 +1993,7 @@ fn follow_and_unfollow_tell_the_leader_and_the_room() {
     let bob = player(&mut s.app, s.room, "Bob", 8);
     let _ = bob;
     cmd(&mut s.app, s.guard_id, "follow alice");
-    let following = s.app.world().get::<TbaFollowing>(s.guard).unwrap();
+    let following = s.app.world().get::<Following>(s.guard).unwrap();
     assert_eq!(following.leader, s.alice);
     let lines = texts(&mut s.app);
     assert!(
@@ -2017,11 +2007,11 @@ fn follow_and_unfollow_tell_the_leader_and_the_room() {
 
     cmd(&mut s.app, s.guard_id, "follow alice");
     assert!(
-        s.app.world().get::<TbaFollowing>(s.guard).is_some(),
+        s.app.world().get::<Following>(s.guard).is_some(),
         "already following"
     );
     cmd(&mut s.app, s.guard_id, "unfollow");
-    assert!(s.app.world().get::<TbaFollowing>(s.guard).is_none());
+    assert!(s.app.world().get::<Following>(s.guard).is_none());
     let lines = texts(&mut s.app);
     assert!(
         lines.contains(&"Guard stops following you.".to_owned()),
@@ -2041,14 +2031,14 @@ fn following_oneself_stops_following_and_loops_are_refused() {
     let clerk_id = uid(&mut s.app, clerk);
     cmd(&mut s.app, s.guard_id, "fol clerk");
     assert_eq!(
-        s.app.world().get::<TbaFollowing>(s.guard).unwrap().leader,
+        s.app.world().get::<Following>(s.guard).unwrap().leader,
         clerk
     );
     cmd(&mut s.app, clerk_id, "follow guard");
-    assert!(s.app.world().get::<TbaFollowing>(clerk).is_none(), "a loop");
+    assert!(s.app.world().get::<Following>(clerk).is_none(), "a loop");
     cmd(&mut s.app, s.guard_id, "follow guard");
     assert!(
-        s.app.world().get::<TbaFollowing>(s.guard).is_none(),
+        s.app.world().get::<Following>(s.guard).is_none(),
         "following oneself stops"
     );
 }
@@ -2293,6 +2283,7 @@ fn online(app: &mut App, player_entity: Entity, room: Entity, session: u64) {
             name: "Alice".to_owned(),
             room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
 }
@@ -2902,10 +2893,10 @@ fn the_pack_cannot_model_are_counted_for_flight_water_and_closed_containers() {
         .unwrap()
         .values = [10, 1 | 4, 0, 0];
     let chest = item_on_ground(&mut s.app, s.room, 31, "a chest");
-    s.app.world_mut().entity_mut(chest).insert(Container {
-        capacity: 10,
-        contents: Vec::new(),
-    });
+    s.app
+        .world_mut()
+        .entity_mut(chest)
+        .insert(Container { capacity: 10 });
     cmd(&mut s.app, s.guard_id, "get all chest");
     assert_eq!(count_of(&s.app, "mobcmd.container_closed"), 1);
     cmd(&mut s.app, s.guard_id, "bandage");

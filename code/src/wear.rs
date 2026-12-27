@@ -10,7 +10,7 @@
 //! weight refusals do not exist here.
 
 use dg_vm::dispatch::{remove_otrigger, wear_otrigger};
-use dg_vm::{BaseHost, Uid, WorldHost};
+use dg_vm::{Uid, WorldHost};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::Item;
 
@@ -478,10 +478,17 @@ fn perform_remove(host: &mut EcsHost<'_>, ch: Entity, slot: WearSlot) {
         );
         return;
     }
+    if crate::carry::carried_count(host.world, ch) >= crate::carry::max_count(host.world, ch) {
+        tell(
+            host.world,
+            ch,
+            &format!("{name}: you can't carry that many items."),
+        );
+        return;
+    }
     if remove_otrigger(host, obj, ch_uid) == 0 {
         return;
     }
-    host.unsupported("carry_limit", "the pack has no carrying capacity or weight");
     // The script may have taken it off or destroyed it.
     if host
         .world

@@ -22,14 +22,17 @@ use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
     CarriedBy, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId, NpcKey, Player,
-    Room, SessionState, spawn_item_carried_by_entity,
+    Room, SessionState, Wallet, spawn_item_carried_by_entity,
 };
 
-use crate::combat::TbaGold;
+use crate::carry::{max_count_for, max_weight_for};
 use crate::combat::commands::{broadcast, deny, text};
-use crate::combat::model::{EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaProgress};
+use crate::combat::model::{
+    EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaAttributes, TbaCombatant, TbaProgress,
+};
 use crate::content::{ShopDef, ShopTrade};
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
+use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::views::ActorView;
 use mib_stdlib::prelude::TimeOfDay;
@@ -140,11 +143,21 @@ fn shop_message(message: &str, player: &str, amount: u32) -> String {
     out
 }
 
+/// A line the keeper tells the customer.
+fn shop_tells(line: &str) -> String {
+    format!("The shopkeeper tells you, '{line}'")
+}
+
 /// Render a shop message by index, falling back to `fallback` when the source
 /// record carried no message there.
 fn shop_says(shop: &ShopDef, index: usize, player: &str, amount: u32, fallback: &str) -> String {
     match shop.messages.get(index) {
-        Some(message) if !message.trim().is_empty() => shop_message(message, player, amount),
+        // The source addresses a `tell`: the leading name is who it goes to.
+        Some(message) if !message.trim().is_empty() => shop_tells(&shop_message(
+            message.trim_start().strip_prefix("%s ").unwrap_or(message),
+            player,
+            amount,
+        )),
         _ => fallback.to_owned(),
     }
 }
@@ -277,6 +290,8 @@ fn plan_shop(
     npcs: &Query<(Entity, &NpcKey, &Location)>,
     rooms: &Query<&Room>,
     items: &Query<(Entity, &Item, &CarriedBy)>,
+    combatants: &Query<&TbaCombatant>,
+    equipment: &Query<&TbaEquipment>,
 ) -> Option<ShopPlan> {
     let room = player_room(players, session)?;
 
@@ -313,7 +328,7 @@ fn plan_shop(
     // Circle's `is_open`: a closed keeper explains which close sent you away.
     if let Some(reason) = closed_reason(shop, hour) {
         return Some(ShopPlan::Refused {
-            line: reason.to_owned(),
+            line: shop_tells(reason),
             error: false,
         });
     }
@@ -324,9 +339,8 @@ fn plan_shop(
         alignments.get(session).ok(),
         progress.get(session).ok(),
     ) {
-        let actor = actor_name(players, session);
         return Some(ShopPlan::Refused {
-            line: format!("{actor} {reason}"),
+            line: shop_tells(reason),
             error: true,
         });
     }
@@ -394,6 +408,53 @@ fn plan_shop(
                 .get(&item_id)
                 .map(|item| item.cost)
                 .unwrap_or(0);
+            // Circle's `shop.c:535-541` carrying checks.
+            let worn: Vec<Entity> = equipment
+                .get(session)
+                .map(|worn| worn.slots.values().copied().collect())
+                .unwrap_or_default();
+            let carried: Vec<(Entity, &Item)> = items
+                .iter()
+                .filter(|(entity, _, carried)| carried.0 == session && !worn.contains(entity))
+                .map(|(entity, item, _)| (entity, item))
+                .collect();
+            let level = progress.get(session).map_or(1, |progress| progress.level);
+            let attributes = combatants.get(session).map_or_else(
+                |_| TbaAttributes::neutral(),
+                |combatant| combatant.attributes,
+            );
+            if carried.len() >= max_count_for(attributes.dexterity, level) {
+                let name = content
+                    .items
+                    .get(&item_id)
+                    .and_then(|tba| tba.keywords.first().cloned())
+                    .unwrap_or_else(|| def.name.clone());
+                return Some(ShopPlan::Refused {
+                    line: format!("{name}: You can't carry any more items."),
+                    error: true,
+                });
+            }
+            let carried_weight: i32 = carried
+                .iter()
+                .filter_map(|(_, item)| content.items.get(&item.def_id))
+                .fold(0i32, |total, item| {
+                    total.saturating_add(i32::try_from(item.weight).unwrap_or(i32::MAX))
+                });
+            let new_weight = content
+                .items
+                .get(&item_id)
+                .map_or(0, |item| i32::try_from(item.weight).unwrap_or(i32::MAX));
+            if carried_weight.saturating_add(new_weight) > max_weight_for(attributes.strength) {
+                let name = content
+                    .items
+                    .get(&item_id)
+                    .and_then(|tba| tba.keywords.first().cloned())
+                    .unwrap_or_else(|| def.name.clone());
+                return Some(ShopPlan::Refused {
+                    line: format!("{name}: You can't carry that much weight."),
+                    error: true,
+                });
+            }
             let price = shop_price(cost, shop.buy_multiplier);
             Some(ShopPlan::Buy {
                 shop: shop_id,
@@ -456,7 +517,7 @@ fn apply_shop_plan(
     plan: &ShopPlan,
     content: &TbaContent,
     players: &Query<(Entity, &Player, &Location)>,
-    purses: &mut Query<&mut TbaGold>,
+    purses: &mut Query<&mut Wallet>,
     commands: &mut Commands,
     output: &mut MessageWriter<OutputEvent>,
 ) {
@@ -494,7 +555,7 @@ fn apply_shop_plan(
                 return;
             };
             let keeper = content.shops.get(shop);
-            if gold.0 < *price {
+            if gold.gold < u64::from(*price) {
                 let line = keeper.map_or_else(
                     || "You can't afford it!".to_owned(),
                     |keeper| shop_says(keeper, 4, &actor, *price, "You can't afford it!"),
@@ -502,7 +563,7 @@ fn apply_shop_plan(
                 deny(output, session, line);
                 return;
             }
-            gold.0 -= *price;
+            gold.gold -= u64::from(*price);
 
             // The spawn needs the world (the stdlib item core), so it is queued
             // rather than built by hand: the prototype, its save id and its
@@ -550,7 +611,7 @@ fn apply_shop_plan(
                 deny(output, session, "You have no purse.");
                 return;
             };
-            gold.0 = gold.0.saturating_add(*price);
+            gold.gold = gold.gold.saturating_add(u64::from(*price));
             commands.entity(*entity).despawn();
 
             let line = content.shops.get(shop).map_or_else(
@@ -595,7 +656,7 @@ fn apply_shop_plan(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn handle_shop_commands(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     actors: ActorView<'_, '_>,
     alignments: Query<&TbaAlignment>,
     npcs: Query<(Entity, &NpcKey, &Location)>,
@@ -603,8 +664,10 @@ pub fn handle_shop_commands(
     content: Option<Res<TbaContent>>,
     loaded: Option<Res<LoadedContent>>,
     clock: Option<Res<TimeOfDay>>,
-    mut purses: Query<&mut TbaGold>,
+    mut purses: Query<&mut Wallet>,
     items: Query<(Entity, &Item, &CarriedBy)>,
+    combatants: Query<&TbaCombatant>,
+    equipment: Query<&TbaEquipment>,
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -653,6 +716,8 @@ pub fn handle_shop_commands(
             &npcs,
             &rooms,
             &items,
+            &combatants,
+            &equipment,
         ) else {
             continue;
         };

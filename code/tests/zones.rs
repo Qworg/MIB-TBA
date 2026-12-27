@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use mib_content::prelude::{load_packs, registry_for};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, Item, ItemId, LoadedContent, NpcId, NpcKey, RoomId, RoomIndex, StdlibModule,
+    CarriedBy, ContainedBy, Item, ItemId, LoadedContent, NpcId, NpcKey, PendingHolder, RoomId,
+    RoomIndex, StdlibModule,
 };
 use mib_tba::prelude::*;
 
@@ -166,6 +167,7 @@ fn test_app(dir: &Path) -> App {
     // The reset only fires once its age reaches `lifespan_mins`.
     let mut tracker = ZoneTracker::from_zones(&content.zones);
     tracker.zones[0].age_mins = 100.0;
+    tracker.zones[0].booted = true;
     app.insert_resource(tracker);
 
     app.add_systems(
@@ -292,6 +294,7 @@ fn an_unequipped_mob_keeps_its_unmodified_vitals() {
     app.insert_resource(content.clone());
     let mut tracker = ZoneTracker::from_zones(&content.zones);
     tracker.zones[0].age_mins = 100.0;
+    tracker.zones[0].booted = true;
     app.insert_resource(tracker);
     run_fixed(&mut app);
 
@@ -386,6 +389,7 @@ fn flag_app(dir: &Path, other_if_flag: bool) -> App {
     });
     let mut tracker = ZoneTracker::from_zones(&content.zones);
     tracker.zones[0].age_mins = 100.0;
+    tracker.zones[0].booted = true;
     app.insert_resource(tracker);
     app.add_systems(FixedUpdate, zone_reset_system);
     app
@@ -462,4 +466,118 @@ fn npc_attack_dice_come_from_the_stat_block() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `boot_db` resets every zone once, whatever its mode; a hot reload does not
+/// do it again.
+#[test]
+fn a_zone_resets_at_boot_once_and_not_on_a_reload() {
+    let zones: BTreeMap<u32, ZoneDef> = [(
+        1,
+        ZoneDef {
+            name: "Quiet Zone".into(),
+            bot: 1,
+            top: 99,
+            lifespan_mins: 1,
+            reset_mode: ResetMode::Never,
+            flags: Vec::new(),
+            commands: Vec::new(),
+        },
+    )]
+    .into();
+    let mut app = App::new();
+    app.insert_resource(Time::<Fixed>::from_hz(10.0));
+    app.init_resource::<mib_tba::zones::ZoneResets>();
+    app.insert_resource(ZoneTracker::from_zones(&zones));
+    app.add_systems(Update, zone_reset_system);
+    let resets = |app: &App| {
+        app.world()
+            .resource::<mib_tba::zones::ZoneResets>()
+            .zones
+            .len()
+    };
+    app.update();
+    assert_eq!(resets(&app), 1, "a new world is reset");
+    app.update();
+    assert_eq!(resets(&app), 0);
+
+    let previous = app.world_mut().remove_resource::<ZoneTracker>();
+    app.insert_resource(ZoneTracker::installed(&zones, previous.as_ref()));
+    app.update();
+    assert_eq!(resets(&app), 0, "a reload keeps the running world");
+}
+
+/// A restart brings back what the last run's mobs carried, with no one to carry
+/// it: it goes, and what a player's absence holds stays.
+#[test]
+fn a_boot_clears_the_gear_of_departed_mobs() {
+    let mut app = App::new();
+    app.insert_resource(Time::<Fixed>::from_hz(10.0));
+    app.init_resource::<mib_tba::zones::ZoneResets>();
+    let zone = ZoneDef {
+        name: "Quiet Zone".into(),
+        bot: 1,
+        top: 99,
+        lifespan_mins: 1,
+        reset_mode: ResetMode::Never,
+        flags: Vec::new(),
+        commands: Vec::new(),
+    };
+    app.insert_resource(ZoneTracker::from_zones(&[(1, zone)].into()));
+    app.add_systems(Update, zone_reset_system);
+    let world = app.world_mut();
+    let bag = world.spawn(PendingHolder("npc:tba_npc_3060:0".into())).id();
+    let inside = world.spawn(ContainedBy(bag)).id();
+    let players = world.spawn(PendingHolder("character:7".into())).id();
+    let placed = world
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_1"),
+                name: "a zone item".into(),
+                description: String::new(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            mib_stdlib::prelude::ItemPlacement::Ground {
+                room: "tba.1".into(),
+                dropped_at_unix: None,
+            },
+        ))
+        .id();
+    let dropped = world
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_1"),
+                name: "a dropped item".into(),
+                description: String::new(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            mib_stdlib::prelude::ItemPlacement::Ground {
+                room: "tba.1".into(),
+                dropped_at_unix: Some(1_700_000_000),
+            },
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get_entity(bag).is_err());
+    assert!(app.world().get_entity(inside).is_err());
+    assert!(app.world().get_entity(players).is_ok());
+    assert!(
+        app.world().get_entity(placed).is_err(),
+        "a zone-placed item is cleared before the reset re-places it"
+    );
+    assert!(
+        app.world().get_entity(dropped).is_ok(),
+        "a player-dropped item stays"
+    );
+
+    let late = app
+        .world_mut()
+        .spawn(PendingHolder("npc:tba_npc_3060:0".into()))
+        .id();
+    app.update();
+    assert!(app.world().get_entity(late).is_ok(), "only at boot");
 }

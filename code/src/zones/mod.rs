@@ -17,9 +17,9 @@
 use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{
-    DoorState, Item, ItemId, Location, NpcId, NpcKey, Player, Room, RoomIndex, RoomOccupants,
-    RoomState, find_item_def, spawn_item_carried_by_entity, spawn_item_in_container,
-    spawn_item_in_room, spawn_npc_from_content,
+    ContainerContents, DoorState, Item, ItemId, ItemPlacement, Location, NpcId, NpcKey, Occupants,
+    PendingHolder, Player, Room, RoomIndex, RoomState, find_item_def, spawn_item_carried_by_entity,
+    spawn_item_in_container, spawn_item_in_room, spawn_npc_from_content,
 };
 
 use crate::content::{DoorReset, ResetMode, WearSlot, ZoneCommandKind, ZoneDef};
@@ -41,9 +41,33 @@ impl ZoneTracker {
             zones: zones
                 .values()
                 .cloned()
-                .map(|def| ZoneState { def, age_mins: 0.0 })
+                .map(|def| ZoneState {
+                    def,
+                    age_mins: 0.0,
+                    booted: false,
+                })
                 .collect(),
         }
+    }
+
+    /// The tracker for a (re)installed world. A zone `previous` already ran
+    /// keeps its age, so a hot reload does not reset the world.
+    pub fn installed(
+        zones: &std::collections::BTreeMap<u32, ZoneDef>,
+        previous: Option<&Self>,
+    ) -> Self {
+        let mut tracker = Self::from_zones(zones);
+        for zone in &mut tracker.zones {
+            if let Some(old) = previous.and_then(|previous| {
+                previous.zones.iter().find(|old| {
+                    old.def.bot == zone.def.bot && old.def.top == zone.def.top && old.booted
+                })
+            }) {
+                zone.age_mins = old.age_mins;
+                zone.booted = true;
+            }
+        }
+        tracker
     }
 }
 
@@ -52,6 +76,9 @@ impl ZoneTracker {
 pub struct ZoneState {
     pub def: ZoneDef,
     pub age_mins: f32,
+    /// Whether the zone has had the reset `boot_db` gives every zone
+    /// (`db.c:810-813`), whatever its reset mode or age.
+    pub booted: bool,
 }
 
 /// The room-number bounds `(bot, top)` of the zones that reset during the
@@ -77,8 +104,18 @@ pub fn zone_reset_system(world: &mut World) {
     let mut tracker = world.remove_resource::<ZoneTracker>().unwrap_or_default();
     let mut resets = world.remove_resource::<ZoneResets>().unwrap_or_default();
     resets.zones.clear();
+    if tracker.zones.iter().any(|zone| !zone.booted) {
+        clear_departed_gear(world);
+    }
 
     for zone in &mut tracker.zones {
+        if !zone.booted {
+            zone.booted = true;
+            zone.age_mins = 0.0;
+            execute_zone(world, &zone.def);
+            resets.zones.push((zone.def.bot, zone.def.top));
+            continue;
+        }
         zone.age_mins += delta_mins;
         let lifespan = zone.def.lifespan_mins as f32;
         if lifespan > 0.0 && zone.age_mins < lifespan {
@@ -103,6 +140,49 @@ pub fn zone_reset_system(world: &mut World) {
     world.insert_resource(resets);
 }
 
+/// Before the first reset of a boot: remove what the last run left that the
+/// reset is about to create again.
+///
+/// * Items created by zone resets, placed on a room floor (`ItemPlacement::
+///   Ground { dropped_at_unix: None }`, written by [`crate::items::part_of_the_world`]):
+///   each boot re-runs every zone reset, and keeping last run's copies would
+///   let the world grow every restart until the reset `max_in_world` caps fill
+///   up. A player's dropped items are dated (`dropped_at_unix: Some`) and stay.
+///   Items held by an offline player are `PendingHolder("character:...")` and
+///   stay too.
+/// * What the mobs of the last run were carrying (`PendingHolder("npc:...")`):
+///   the resets make new mobs with new gear, so nothing would ever claim it,
+///   and it would count against each item's world limit until the new mobs came
+///   unarmed.
+fn clear_departed_gear(world: &mut World) {
+    let mut doomed: Vec<Entity> = world
+        .query::<(Entity, &PendingHolder)>()
+        .iter(world)
+        .filter(|(_, holder)| holder.0.starts_with("npc:"))
+        .map(|(item, _)| item)
+        .collect();
+    let mut ground = world.query::<(Entity, &ItemPlacement)>();
+    for (entity, placement) in ground.iter(world) {
+        if world.get::<Item>(entity).is_some()
+            && matches!(
+                placement,
+                ItemPlacement::Ground {
+                    dropped_at_unix: None,
+                    ..
+                }
+            )
+        {
+            doomed.push(entity);
+        }
+    }
+    while let Some(item) = doomed.pop() {
+        if let Some(contents) = world.get::<ContainerContents>(item) {
+            doomed.extend(contents.entities().iter().copied());
+        }
+        let _ = world.despawn(item);
+    }
+}
+
 /// Is any player inside the zone's `[bot, top]` room-number bounds?
 fn zone_occupied(world: &mut World, def: &ZoneDef) -> bool {
     let rooms: Vec<Entity> = {
@@ -113,14 +193,13 @@ fn zone_occupied(world: &mut World, def: &ZoneDef) -> bool {
             .map(|(entity, _)| entity)
             .collect()
     };
-    let Some(occupants) = world.get_resource::<RoomOccupants>() else {
-        return false;
-    };
     rooms.iter().any(|&room| {
-        occupants
-            .occupants(room)
-            .iter()
-            .any(|&occupant| world.get::<Player>(occupant).is_some())
+        world.get::<Occupants>(room).is_some_and(|occupants| {
+            occupants
+                .entities()
+                .iter()
+                .any(|&occupant| world.get::<Player>(occupant).is_some())
+        })
     })
 }
 
@@ -183,6 +262,7 @@ fn execute_command(
             let spawned = under_limit(*max_in_world, || live_item_count(world, item))
                 && if let Some(def) = find_item_def(world, item) {
                     if let Some(entity) = spawn_item_in_room(world, room, item, &def) {
+                        crate::items::part_of_the_world(world, entity);
                         stamp_spawn(world, entity);
                     }
                     true

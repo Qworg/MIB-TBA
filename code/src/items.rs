@@ -32,9 +32,14 @@
 
 use dg_vm::types::trig::OTRIG_TIMER;
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{Item, SaveRegistry, TimeOfDay};
+use mib_stdlib::content::ItemTag;
+use mib_stdlib::prelude::{
+    CarriedBy, ContainedBy, GroundItem, Item, ItemPlacement, Location, SaveRegistry, TimeOfDay,
+};
 use serde::{Deserialize, Serialize};
 
+use crate::content::TbaItemDef;
+use crate::dg::host::DgObjOverride;
 use crate::dg::script::{DgScript, DgScriptInit};
 use crate::module::TbaContent;
 
@@ -87,22 +92,26 @@ impl TbaHourTicker {
         }
     }
 
-    /// Whole MUD hours since the previous sample, consuming the sample.
+    /// Whole MUD hours since those last reported. Part of an hour is carried
+    /// over: the clock is sampled every tick, and no tick is an hour long.
     ///
     /// `time` is the engine clock; one MUD hour is 3600 world seconds whatever
     /// the content's real-time rate is. The first sample reports zero (there is
     /// no previous instant to measure from).
     pub fn due_hours(&mut self, time: &TimeOfDay) -> u32 {
         let now = time.world_epoch_secs;
-        let previous = self.last_epoch_secs.replace(now);
-        let Some(previous) = previous else {
+        let Some(previous) = self.last_epoch_secs else {
+            self.last_epoch_secs = Some(now);
             return 0;
         };
         let elapsed = now - previous;
         if !elapsed.is_finite() || elapsed < 0.0 {
+            self.last_epoch_secs = Some(now);
             return 0;
         }
-        (elapsed / WORLD_SECONDS_PER_HOUR) as u32
+        let hours = (elapsed / WORLD_SECONDS_PER_HOUR).floor();
+        self.last_epoch_secs = Some(previous + hours * WORLD_SECONDS_PER_HOUR);
+        hours as u32
     }
 }
 
@@ -197,6 +206,166 @@ pub fn register(registry: &mut SaveRegistry) {
     registry.register::<TbaItemTimer>("TbaItemTimer", mib_persist::prelude::DocKind::Item);
 }
 
+/// Whether `entity` is an object lying in a room, a fixture included (the
+/// engine puts [`GroundItem`] only on what its litter sweep may take).
+pub fn on_floor(world: &World, entity: Entity) -> bool {
+    world.get::<Item>(entity).is_some()
+        && world.get::<Location>(entity).is_some()
+        && world.get::<CarriedBy>(entity).is_none()
+        && world.get::<ContainedBy>(entity).is_none()
+}
+
+/// Whether nobody can pick `entity` up (no `ITEM_WEAR_TAKE` in the source).
+pub fn is_fixture(world: &World, entity: Entity) -> bool {
+    world
+        .get::<Item>(entity)
+        .is_some_and(|item| item.tags.contains(&ItemTag::Fixture))
+}
+
+/// Mark what a zone reset put on a floor as part of the world: it lies there
+/// until someone takes it. An undated placement is how the save says so.
+pub fn part_of_the_world(world: &mut World, entity: Entity) {
+    if let Some(mut placement) = world.get_mut::<ItemPlacement>(entity)
+        && let ItemPlacement::Ground {
+            dropped_at_unix, ..
+        } = &mut *placement
+    {
+        *dropped_at_unix = None;
+    }
+    if let Some(mut ground) = world.get_mut::<GroundItem>(entity) {
+        ground.spawned_at = f32::INFINITY;
+    }
+}
+
+/// The prototype definition of an item entity.
+pub fn item_def(world: &World, item: Entity) -> Option<&TbaItemDef> {
+    let def_id = world.get::<Item>(item)?.def_id.clone();
+    world.get_resource::<TbaContent>()?.items.get(&def_id)
+}
+
+/// The item's live `value[0..4]`: the prototype's values overlaid by any
+/// per-instance [`DgObjOverride`]. Script `osetval` and the pack's own
+/// food/drink changes write through the same record, so a script and a player
+/// see the same object.
+pub fn effective_values(world: &World, item: Entity) -> Option<[i32; 4]> {
+    let mut values = item_def(world, item)?.values;
+    if let Some(over) = world.get::<DgObjOverride>(item) {
+        for (slot, override_value) in values.iter_mut().zip(over.values) {
+            if let Some(value) = override_value {
+                *slot = value;
+            }
+        }
+    }
+    Some(values)
+}
+
+/// One live value of an item ([`effective_values`]).
+pub fn effective_value(world: &World, item: Entity, idx: usize) -> i32 {
+    effective_values(world, item)
+        .and_then(|values| values.get(idx).copied())
+        .unwrap_or(0)
+}
+
+/// Change an item's per-instance override record, creating it on first use.
+fn with_override(world: &mut World, item: Entity, change: impl FnOnce(&mut DgObjOverride)) {
+    if world.get::<Item>(item).is_none() {
+        return;
+    }
+    if world.get::<DgObjOverride>(item).is_none() {
+        world.entity_mut(item).insert(DgObjOverride::default());
+    }
+    if let Some(mut over) = world.get_mut::<DgObjOverride>(item) {
+        change(&mut over);
+    }
+}
+
+/// Write one live value (`GET_OBJ_VAL(obj, idx) = value`).
+pub fn set_effective_value(world: &mut World, item: Entity, idx: usize, value: i32) {
+    if idx >= 4 {
+        return;
+    }
+    with_override(world, item, |over| over.values[idx] = Some(value));
+}
+
+/// The item's live weight: the prototype's overridden by a script's
+/// `GET_OBJ_WEIGHT` (and the pack's own liquid weight changes).
+pub fn effective_weight(world: &World, item: Entity) -> i32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(weight) = over.weight
+    {
+        return weight;
+    }
+    item_def(world, item).map_or(0, |def| i32::try_from(def.weight).unwrap_or(i32::MAX))
+}
+
+/// Write an item's live weight (`GET_OBJ_WEIGHT = value`).
+pub fn set_effective_weight(world: &mut World, item: Entity, value: i32) {
+    with_override(world, item, |over| over.weight = Some(value));
+}
+
+/// The item's live cost, overridden by a script (`GET_OBJ_COST`).
+pub fn effective_cost(world: &World, item: Entity) -> u32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(cost) = over.cost
+    {
+        return u32::try_from(cost.max(0)).unwrap_or(u32::MAX);
+    }
+    item_def(world, item).map_or(0, |def| def.cost)
+}
+
+/// The item's live rent, overridden by a script (`GET_OBJ_RENT`).
+pub fn effective_rent(world: &World, item: Entity) -> u32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(rent) = over.rent
+    {
+        return u32::try_from(rent.max(0)).unwrap_or(u32::MAX);
+    }
+    item_def(world, item).map_or(0, |def| def.rent)
+}
+
+/// Write the item's live keyword list (`obj->name`): a script command or the
+/// drink container's liquid name sets it.
+pub fn set_effective_keywords(world: &mut World, item: Entity, keywords: &str) {
+    let alias: String = keywords.chars().take(4096).collect();
+    with_override(world, item, |over| over.alias = Some(alias));
+}
+
+/// The item's live keyword list, as `obj->name`: a script or liquid alias
+/// wins over the prototype keywords.
+pub fn effective_keywords(world: &World, item: Entity) -> String {
+    if let Some(alias) = world
+        .get::<DgObjOverride>(item)
+        .and_then(|over| over.alias.as_deref())
+        .filter(|alias| !alias.is_empty())
+    {
+        return alias.to_owned();
+    }
+    item_def(world, item)
+        .map(|def| def.keywords.join(" "))
+        .unwrap_or_default()
+}
+
+/// `FixedUpdate`, before the engine's litter sweep: spare fixtures a script
+/// put down, and what [`part_of_the_world`] marked before a restart.
+pub fn spare_world_items(
+    mut landed: Query<(Entity, &Item, Option<&ItemPlacement>, &mut GroundItem), Added<GroundItem>>,
+    mut commands: Commands,
+) {
+    for (entity, item, placement, mut ground) in &mut landed {
+        if item.tags.contains(&ItemTag::Fixture) {
+            commands.entity(entity).remove::<GroundItem>();
+        } else if matches!(
+            placement,
+            Some(ItemPlacement::Ground {
+                dropped_at_unix: None,
+                ..
+            })
+        ) {
+            ground.spawned_at = f32::INFINITY;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -242,6 +411,7 @@ mod tests {
                 description: String::new(),
                 value: None,
                 tags: Vec::new(),
+                quantity: 1,
             })
             .id()
     }
@@ -264,6 +434,22 @@ mod tests {
         // A long gap reports every whole hour it crossed.
         time.world_epoch_secs += WORLD_SECONDS_PER_HOUR * 3.0 + 0.5;
         assert_eq!(ticker.due_hours(&time), 3);
+    }
+
+    /// The clock is sampled every tick: hours must add up from small steps.
+    #[test]
+    fn hours_add_up_over_many_short_ticks() {
+        let mut ticker = TbaHourTicker::default();
+        let mut time = TimeOfDay {
+            world_epoch_secs: 10_000.0,
+            ..TimeOfDay::default()
+        };
+        let mut hours = ticker.due_hours(&time);
+        for _ in 0..150 {
+            time.world_epoch_secs += WORLD_SECONDS_PER_HOUR / 60.0;
+            hours += ticker.due_hours(&time);
+        }
+        assert_eq!(hours, 2, "two and a half hours in minute steps");
     }
 
     #[test]
@@ -317,6 +503,7 @@ mod tests {
                     description: String::new(),
                     value: None,
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 TbaItemTimer { remaining: 2 },
             ))

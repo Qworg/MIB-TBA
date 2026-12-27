@@ -2,568 +2,1135 @@
 areas:
   tba_0:
     name: The Builder Academy Zone
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_1:
     name: Sanctus
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_100:
     name: Northern Highway
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_101:
     name: South Road
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_103:
     name: DBZ World
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_104:
     name: Land of Orchan
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_106:
     name: Elcardo
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_107:
     name: Realms of Iuel
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_11:
     name: Frozen Castle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_115:
     name: Monestary Omega
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_117:
     name: Los Torres
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_118:
     name: The Dollhouse
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_12:
     name: God Complex Merged with 343
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_120:
     name: Rome
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_125:
     name: Hannah
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_13:
     name: TBA Examples
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_130:
     name: Mist Maze
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_14:
     name: TBA Examples II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_140:
     name: Wyvern City
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_15:
     name: Straight Path
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_150:
     name: King Welmar's Castle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_16:
     name: Camelot II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_169:
     name: Gibberling Caves
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_17:
     name: Camelot III
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_175:
     name: Cardinal Wizards
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_18:
     name: Nuclear Wasteland
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_186:
     name: Newbie Zone
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_187:
     name: Circus
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_19:
     name: Spider Swamp
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_2:
     name: Sanctus II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_20:
     name: Arena
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_200:
     name: Western Highway
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_201:
     name: Sapphire Islands
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_211:
     name: Tarot
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_22:
     name: Tower of the Undead
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_220:
     name: The Enchanted Kitchen
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_232:
     name: Terringham
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_233:
     name: Dragon Plains
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_234:
     name: Newbie School
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_235:
     name: Dwarven Mines
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_236:
     name: Aldin
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_237:
     name: Dwarven Trade Route
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_238:
     name: Crystal Castle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_239:
     name: South Pass
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_240:
     name: Dun Maura
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_241:
     name: Starship Enterprise
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_242:
     name: New Southern Midgaard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_243:
     name: Snowy Valley
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_244:
     name: Cooland Prison
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_245:
     name: The Nether
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_246:
     name: The Nether II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_247:
     name: Graveyard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_248:
     name: Elven Woods
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_249:
     name: Jedi Clan House
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_25:
     name: High Tower of Magic
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_250:
     name: DragonSpyre
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_251:
     name: Ape Village
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_252:
     name: Castle of the Vampyre
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_253:
     name: Windmill
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_254:
     name: Mordecai's Village
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_255:
     name: Shipwreck
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_256:
     name: Lord's Keep
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_257:
     name: Jareth Main City
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_258:
     name: Light Forest
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_259:
     name: Haunted Mansion
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_26:
     name: High Tower of Magic II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_260:
     name: Grasslands
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_261:
     name: Inna & Igor's Castle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_262:
     name: Forest Trails
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_263:
     name: Farmlands
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_264:
     name: Banshide
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_265:
     name: Beach & Lighthouse
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_266:
     name: Realm of Lord Ankou
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_267:
     name: Vice Island
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_268:
     name: Vice Island II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_269:
     name: Southern Desert
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_27:
     name: Memlin Caverns
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_270:
     name: Wasteland
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_271:
     name: Sundhaven
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_272:
     name: Sundhaven II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_273:
     name: Space Station Alpha
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_274:
     name: 'Adria: Saint Brigid'
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_275:
     name: New Sparta
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_276:
     name: New Sparta II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_277:
     name: Shire
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_278:
     name: Oceania
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_279:
     name: Notre Dame
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_28:
     name: Mudschool
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_280:
     name: Living Motherboard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_281:
     name: Forest of Khanjar
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_282:
     name: Infernal Pit of Kerjim
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_283:
     name: Haunted House
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_284:
     name: Ghenna
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_285:
     name: Descent to Hell II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_286:
     name: Descent to Hell
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_287:
     name: Ofingia and the Goblin Town
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_288:
     name: Galaxy
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_289:
     name: Werith's Wayhouse
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_290:
     name: Lizard Lair Safari
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_291:
     name: Black Forest
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_292:
     name: Kerofk
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_293:
     name: Kerofk II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_294:
     name: Trade Road
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_295:
     name: Jungle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_296:
     name: Froboz Fun Factory
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_298:
     name: Castle of Desire
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_299:
     name: Abandoned Cathedral
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_3:
     name: Sanctus III
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_30:
     name: Northern Midgaard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_300:
     name: Ancalador
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_301:
     name: Campus
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_302:
     name: Campus II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_303:
     name: Campus III
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_304:
     name: Temple of the Bull
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_305:
     name: Chessboard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_306:
     name: Newbie Tree
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_307:
     name: Castle
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_308:
     name: Baron Cailveh
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_309:
     name: Keep of Baron Westlawn
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_31:
     name: Southern Midgaard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_310:
     name: Graye Area
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_311:
     name: The Dragon's Teeth
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_312:
     name: Leper Island
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_313:
     name: Farmlands of Ofingia
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_314:
     name: X'Raantra's Altar of Sacrifice
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_315:
     name: McGintey Business District
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_316:
     name: McGintey Guild Area
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_317:
     name: Wharf
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_318:
     name: Dock Area
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_319:
     name: Yllythad Sea
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_32:
     name: Midgaard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_320:
     name: Yllythad Sea II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_321:
     name: Yllythad Sea III
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_322:
     name: McGintey Bay
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_323:
     name: Caverns of the Pale Man
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_324:
     name: Army Encampment
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_325:
     name: Revelry
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_326:
     name: Army Perimeter
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_33:
     name: Three of Swords
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_343:
     name: God Complex
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_345:
     name: Asylum for the Insane
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_346:
     name: God Hall Ext 346 for God Hall Cmplx
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_35:
     name: Miden'Nir
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_36:
     name: Chessboard of Midgaard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_37:
     name: Capital Sewer System
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_38:
     name: Capital Sewer System II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_39:
     name: Haven
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_4:
     name: Rename
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_40:
     name: Mines of Moria
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_41:
     name: Mines of Moria
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_42:
     name: Dragon Chasm
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_43:
     name: Arctic Zone
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_44:
     name: Orc Camp
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_45:
     name: Woodland Monastery
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_46:
     name: Ant Hill
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_5:
     name: Newbie Farm
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_50:
     name: Great Eastern Desert
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_51:
     name: Drow City
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_52:
     name: City of Thalos
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_53:
     name: Great Pyramid
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_54:
     name: New Thalos
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_55:
     name: New Thalos II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_555:
     name: Ultima
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_556:
     name: Ultima II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_56:
     name: New Thalos Wilderness
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_57:
     name: Zodiac
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_6:
     name: Sea of Souls
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_60:
     name: Haon-Dor, Light Forest
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_61:
     name: Haon-Dor, Light Forest II
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_62:
     name: Orc Enclave
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_63:
     name: Arachnos
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_64:
     name: Rand's Tower
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_65:
     name: Dwarven Kingdom
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_653:
     name: Apartment
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_654:
     name: Subdivision
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_7:
     name: Camelot
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_70:
     name: Sewer, First Level
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_71:
     name: Second Sewer
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_72:
     name: Sewer Maze
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_73:
     name: Tunnels in the Sewer
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_74:
     name: Newbie Graveyard
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_75:
     name: Zamba
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_78:
     name: Gideon
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_79:
     name: Redferne's Residence
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_83:
     name: Glumgold's Sea
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_86:
     name: Duke Kalithorn's Keep
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_9:
     name: River Island of Minos
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_90:
     name: Oasis
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null
   tba_96:
     name: Domiae
+    region: null
     weather_zone: temperate
+    recall: null
+    theme: null

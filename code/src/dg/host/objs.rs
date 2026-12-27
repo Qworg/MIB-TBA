@@ -15,9 +15,11 @@
 //! survives a restart like any other. `attach_item_timers` leaves a component
 //! that is already there alone, so it never clobbers a script's value.
 //!
-//! Script writes to the values, cost, rent, weight and applies are seen by
-//! scripts only: the pack's combat, equipment and shops read the prototype.
-//! Each such write is counted with `BaseHost::unsupported`.
+//! Script writes to the values are read by every pack system that consults an
+//! object's values (food, drink, wands, staves, scrolls, potions, weights), and
+//! the weight override is part of the carrying weight. Cost, rent and applies
+//! are still read from the prototype by combat, equipment, shops and rent, so
+//! writes to those are counted with `BaseHost::unsupported`.
 //!
 //! The extra and affect flags map from the pack's [`ItemExtraFlag`] and
 //! [`ItemAffectFlag`] to the bit numbers of `structs.h` (`ITEM_*`, `AFF_*`),
@@ -200,7 +202,6 @@ impl ObjHost for EcsHost<'_> {
                 *slot = Some(value);
             }
         });
-        self.unsupported("obj.val.effect", "the pack's systems read the prototype");
     }
 
     /// `GET_OBJ_TIMER`: the pack's one per-instance timer ([`TbaItemTimer`]),
@@ -273,13 +274,14 @@ impl ObjHost for EcsHost<'_> {
             .unwrap_or(0)
     }
 
-    /// The field only: the pack's carried weight is computed from the
-    /// prototypes, as the C's `GET_OBJ_WEIGHT = value` leaves
-    /// `IS_CARRYING_W` alone.
+    /// The field, which the pack's carrying weight now reads through
+    /// [`crate::items::effective_weight`]. As in the C, changing
+    /// `GET_OBJ_WEIGHT` on an object already carried does not by itself adjust
+    /// the character's carry total except through the next recomputation,
+    /// which the pack computes live from the items.
     fn obj_set_weight(&mut self, obj: Uid, value: i32) {
         if let Some(entity) = self.item_entity(obj) {
             self.with_override(entity, |over| over.weight = Some(value));
-            self.unsupported("obj.weight.effect", "the pack weighs from the prototype");
         }
     }
 

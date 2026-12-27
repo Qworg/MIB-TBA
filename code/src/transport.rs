@@ -8,7 +8,7 @@
 //! online registry, and shows a playing player the new room.
 
 use bevy::prelude::*;
-use mib_stdlib::prelude::{Location, Npc, OnlinePlayers, Player, Room, RoomIndex};
+use mib_stdlib::prelude::{Following, Location, Npc, OnlinePlayers, Player, Room, RoomIndex};
 
 use crate::combat::TbaCombatant;
 use crate::content::NpcBehaviour;
@@ -16,7 +16,6 @@ use crate::content::Position;
 use crate::dg::intake::movement::describe_room;
 use crate::dg::out::{is_playing, send_to_char};
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
 
 /// The world's recall point: the room authored with [`RoomTag::StartRoom`].
 ///
@@ -84,7 +83,7 @@ pub fn warp(world: &mut World, ch: Entity, room: Entity) -> bool {
             combatant.position = Position::Standing;
         }
     }
-    if world.get_mut::<Location>(ch).is_none() {
+    if world.get::<Location>(ch).is_none() {
         // Nothing to move, or a character with no location at all.
         if world.get::<Player>(ch).is_none() && world.get::<Npc>(ch).is_none() {
             return false;
@@ -93,7 +92,7 @@ pub fn warp(world: &mut World, ch: Entity, room: Entity) -> bool {
     world.entity_mut(ch).insert(Location { room });
     // Followers anchor to the new room so their next step is not a walk.
     {
-        let mut followers = world.query::<&mut TbaFollowing>();
+        let mut followers = world.query::<&mut Following>();
         for mut following in followers.iter_mut(world) {
             if following.leader == ch {
                 following.last_room = room;

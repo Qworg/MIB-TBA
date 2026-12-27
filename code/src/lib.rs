@@ -18,27 +18,29 @@
 //! prototypes, item prototypes) lives in the `stdlib.*` sections; the Diku
 //! domain rules live in the `tba.*` sections owned by [`content`].
 //!
-//! ## What this phase installs
+//! ## What it installs
 //!
-//! The pack skeleton and its four data models: [`ZonesSection`]
-//! (`tba.zones`), [`TbaNpcStatsSection`] (`tba.npc_stats`),
-//! [`TbaItemsSection`] (`tba.items`) and [`TbaClassesSection`]
-//! (`tba.classes`), installed as the [`TbaContent`] resource. The zone-reset
-//! interpreter, room-local aggro and Circle combat round attach to
-//! [`TbaPlugin`] in later phases.
+//! [`TbaModule`] turns the `tba.*` sections ([`content`]) into the
+//! [`TbaContent`] resource; [`TbaPlugin`] adds the systems that read it: zone
+//! resets, aggro, Circle combat, the genre commands and the DG script runtime.
 
 pub mod bank;
-pub mod boards;
+pub mod body;
+pub mod carry;
 pub mod clock;
 pub mod combat;
+pub mod conditions;
 pub mod content;
 pub mod dg;
 pub mod equipment;
 pub mod items;
+pub mod lockpick;
 pub mod mail;
+pub mod map;
 pub mod module;
-pub mod party;
 pub mod petshop;
+pub mod player_cmds;
+pub mod poison;
 pub mod practice;
 pub mod rent;
 pub mod shops;
@@ -49,6 +51,7 @@ pub mod spells;
 pub mod stealth;
 pub mod transport;
 pub mod triggers;
+pub mod verbs;
 pub mod views;
 pub mod visibility;
 pub mod zones;
@@ -62,7 +65,7 @@ pub mod prelude {
         BASE_ATTRIBUTE, BASE_MOVE, EVIL_ALIGNMENT, GOLD_ITEM_DESCRIPTION, GOLD_ITEM_ID,
         GOLD_ITEM_NAME, GOOD_ALIGNMENT, KillReward, MOVE_PER_LEVEL, NAKED_ARMOR_CLASS, NpcDefeated,
         ROUND_SECONDS, SaveType, TbaAlignment, TbaAttackDice, TbaAttackerMemory, TbaAttributes,
-        TbaCombatant, TbaDamage, TbaGold, TbaHidden, TbaNpcBase, TbaProgress, TbaRng, TbaRound,
+        TbaCombatant, TbaDamage, TbaHidden, TbaNpcBase, TbaProgress, TbaRng, TbaRound,
         TbaRoundClock, TbaSaves, TbaSneaking, TbaSpawnHome, WieldedWeapon, alignment_after_kill,
         alignment_for, apply_damage_to, apply_death_penalty, auto_engage_system,
         award_kill_rewards, combat_dice, credit_gold_pickups, default_class, derive_vitals,
@@ -70,6 +73,9 @@ pub mod prelude {
         level_for_xp, mag_savingthrow, npc_combatant_from_stats, npc_combatant_system,
         player_combatant_system, pursuit_system, resolve_class_key, resolve_rounds, reward_for,
         run_due_round, saving_throws, weapon_dice, xp_threshold, xp_to_advance,
+    };
+    pub use crate::conditions::{
+        DRUNK, HUNGER, THIRST, condition, gain_condition, hourly_conditions,
     };
     pub use crate::content::{
         AffectDef, AffectLocation, Attribute, DoorReset, ItemAffectFlag, ItemExtraFlag, LevelBonus,
@@ -93,10 +99,7 @@ pub mod prelude {
         tick_item_timers,
     };
     pub use crate::module::{MODULE_NAME, TbaContent, TbaModule, TbaPlugin};
-    pub use crate::party::{
-        LeaveOutcome, PartyCommand, TbaFollowing, TbaParties, TbaParty, cleanup_parties_on_logout,
-        follow_system, handle_party_commands, parse_party_line,
-    };
+    pub use crate::poison::{TbaPoison, apply as apply_poison, cure as cure_poison, poisoned};
     pub use crate::shops::{ShopCommand, handle_shop_commands, parse_shop_line};
     pub use crate::skills::{
         SkillCommand, backstab_mult, consider_message, handle_skill_commands, parse_skill_line,

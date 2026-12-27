@@ -170,7 +170,7 @@ pub struct ZoneState {
 Runs on `FixedUpdate`:
 1. Increment `age_mins` by fixed tick elapsed time.
 2. If `age_mins >= lifespan_mins`:
-   - If `reset_mode == WhenDesert`: Check `RoomOccupants` for all rooms between `bot` and `top`. If any player is present, defer reset.
+   - If `reset_mode == WhenDesert`: Check each room's `Occupants` relationship for all rooms between `bot` and `top`. If any player is present, defer reset.
    - If ready to reset, execute commands sequentially:
      - Track `last_mob_entity: Option<Entity>`.
      - `PlaceMob`: Check total living instances of `mob` in world. If $< max$, spawn mob via stdlib's `spawn_npc`, set `last_mob_entity = Some(entity)`. Otherwise set `None`.
@@ -218,17 +218,17 @@ pub enum Position {
 ```
 
 ### 4.2 Auto-Engage Aggro System (TBA-E05)
-Using stdlib's `RoomOccupants` spatial index:
+Using each room's `Occupants` relationship (Bevy's reverse side of `Location`, so it is always current):
 ```rust
 pub fn auto_engage_system(
-    room_occupants: Res<RoomOccupants>,
+    occupants: Query<&Occupants>,
     players_query: Query<(Entity, &Location), With<Player>>,
     mut mobs_query: Query<(Entity, &mut TbaCombatant, &TbaNpcStats)>,
     mut commands: Commands,
 ) {
     // Only query rooms containing active players:
     for (player_entity, player_loc) in &players_query {
-        let occupants = room_occupants.occupants(player_loc.0);
+        let occupants = occupants_of(&occupants, player_loc.room);
         for &occupant in occupants {
             if let Ok((mob_entity, mut combatant, stats)) = mobs_query.get_mut(occupant) {
                 if combatant.target.is_some() || combatant.position != Position::Standing {
@@ -361,11 +361,14 @@ Each class's `granted_skills` also names the Circle **skills** it learns, and
 `tba.classes.skill_levels` carries `init_spell_levels()`'s
 (`tbamud/src/class.c:1652-1664`) minimum level per class:
 
-- Warrior: `kick` (1), `rescue` (3), `bash` (12).
-- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `hide` (5).
+- Warrior: `kick` (1), `rescue` (3), `track` (9), `bash` (12).
+- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `steal` (4), `hide` (5),
+  `track` (6).
 
 `mib_tba::skills` serves the commands `backstab`, `kick`, `bash`, `rescue`,
-`assist [ally]`, `consider`, `sneak`, `hide` and `pick_lock <direction>`, each
+`assist [ally]`, `consider`, `sneak`, `hide`, `pick_lock <direction>`,
+`track <name>` (the trail-direction BFS in `mib_tba::player_cmds`) and
+`steal <item|gold> <victim>`, each
 parsed from `PlayerInput::RawLine` and gated on the class skill and its minimum
 level. `assist` and `consider` are universal (`do_assist`/`do_consider` have no
 class gate). `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden`
@@ -378,7 +381,8 @@ seam (a `detect invisibility`/`sense life` cast grants the matching engine
 locked door, and writes the room's runtime `RoomState` exactly like the zone
 engine's `D` reset. The bare stdlib `pick` command (`handle_pick`) is
 router-owned and cannot be overridden. See `docs/runbook.md` §6/§8 for the
-system wiring and the remaining limits (there is no practice system).
+system wiring and the remaining limits (`mib_tba::practice` supplies the
+guildmaster practice percentages).
 
 ---
 
@@ -437,6 +441,6 @@ The converter analyses every emitted script with `dg_vm::analyze` and writes the
 result into the drop report's `trigger_coverage`: lines by class, control and
 statement histograms, `wait` forms, script commands, structural errors and the
 mob-command words. The supported mob words come from the game's `cmd_info[]`
-table (`mib_tba::dg::mobcmd::supported_mob_words`, 42 supported / 94 unsupported
+table (`mib_tba::dg::mobcmd::supported_mob_words`, 55 supported / 81 unsupported
 in the tbaMUD corpus). `tbaport triage` still writes the standalone
 classification `reports/trigger-triage.json`.

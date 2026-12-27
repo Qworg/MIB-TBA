@@ -1,0 +1,5 @@
+# D-05: the Builder Academy's rules include player groups. The content opt-in
+# is the pack's; an operator can still override it with
+# `[game.parties] enabled = false` in the server config.
+social:
+  parties_enabled: true

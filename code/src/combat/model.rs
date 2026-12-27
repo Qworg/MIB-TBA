@@ -35,18 +35,6 @@ pub const GOOD_ALIGNMENT: i32 = 350;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, Serialize, Deserialize)]
 pub struct TbaAlignment(pub i32);
 
-/// Coins carried by a player.
-///
-/// CircleMUD keeps gold on the character and, on death, moves it to the
-/// corpse (TBA-E09). This component is that purse: the death penalty system
-/// converts it into a carried [`tba_gold`](crate::combat::death::GOLD_ITEM_ID)
-/// item so the stdlib corpse sweep collects it. Registered with the stdlib
-/// [`SaveRegistry`](mib_stdlib::prelude::SaveRegistry) under
-/// [`DocKind::Player`](mib_persist::prelude::DocKind::Player), so a purse
-/// survives a restart.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, Serialize, Deserialize)]
-pub struct TbaGold(pub u32);
-
 /// The melee weapon a combatant currently wields.
 ///
 /// This is the **narrow damage seam** for the equipment pass (TBA-E28): when
@@ -102,7 +90,7 @@ pub const BASE_ATTRIBUTE: i32 = 13;
 /// The six Diku prime attributes, rebuilt from [`BASE_ATTRIBUTE`] plus the
 /// worn-item and buff affects. Keeping them grouped keeps a [`TbaCombatant`]
 /// literal short and makes the "base + affects" rebuild a single assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TbaAttributes {
     pub strength: i32,
     pub dexterity: i32,
@@ -242,7 +230,9 @@ impl SaveType {
 /// (`tbamud/src/class.c:160`) and is applied when a save is actually rolled.
 /// A negative modifier makes a save *better*, exactly as the source comment at
 /// `tbamud/src/magic.c:30-34` warns.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct TbaSaves {
     pub para: i32,
     pub rod: i32,

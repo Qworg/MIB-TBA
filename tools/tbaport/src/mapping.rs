@@ -351,10 +351,13 @@ pub fn convert(options: &ConvertOptions) -> Result<Conversion> {
         bundle.areas.areas.insert(
             ids::area_id(source.number),
             AreaDef {
+                region: None,
                 name: source.zone.name.clone(),
                 // The converted world is one temperate continent; the pack
                 // authors a matching `stdlib.weather.yaml` zone (D-42).
                 weather_zone: Some(mib_stdlib::content::WeatherZoneId::from(TBA_WEATHER_ZONE)),
+                recall: None,
+                theme: None,
             },
         );
 
@@ -714,6 +717,7 @@ fn insert_gold_prototype(bundle: &mut OutputBundle) {
             name: GOLD_ITEM_NAME.to_owned(),
             description: GOLD_ITEM_DESCRIPTION.to_owned(),
             value: Some(1),
+            quantity: 1,
             container: None,
             tags: Vec::new(),
         });
@@ -937,6 +941,7 @@ fn map_room(
                 },
                 pickable: !pickproof,
                 difficulty: 0,
+                relock_secs: None,
             })
         } else {
             None
@@ -958,6 +963,7 @@ fn map_room(
         .collect();
 
     RoomDef {
+        ambient_world_flags: Default::default(),
         area: ids::area_id(zr.number),
         name: raw.name.clone(),
         description: raw.description.clone(),
@@ -1404,6 +1410,7 @@ fn map_item(raw: &RawObj, zr: &mut ZoneReport) -> (ItemDef, TbaItemDef) {
             capitalize_first(&raw.description)
         },
         value: Some(cost),
+        quantity: 1,
         container: if raw.obj_type == 15 {
             Some(ContainerDef {
                 capacity: raw.values[0].max(0) as u32,
@@ -1411,7 +1418,7 @@ fn map_item(raw: &RawObj, zr: &mut ZoneReport) -> (ItemDef, TbaItemDef) {
         } else {
             None
         },
-        tags: map_item_tags(raw.obj_type),
+        tags: map_item_tags(raw.obj_type, raw.wear_flags[0]),
     };
 
     let tba = TbaItemDef {
@@ -1550,8 +1557,11 @@ fn map_item_affect_flags(flags: u64, object: &str, zr: &mut ZoneReport) -> Vec<I
     out
 }
 
-fn map_item_tags(obj_type: i32) -> Vec<ItemTag> {
-    match obj_type {
+///
+/// An object without `ITEM_WEAR_TAKE` is a `fixture`: nobody can pick it up and
+/// the engine does not clear it from the floor.
+fn map_item_tags(obj_type: i32, wear_flags: u64) -> Vec<ItemTag> {
+    let mut tags = match obj_type {
         1 => vec![ItemTag::LightSource],
         5 => vec![ItemTag::Weapon],
         9 => vec![ItemTag::Armor],
@@ -1560,7 +1570,11 @@ fn map_item_tags(obj_type: i32) -> Vec<ItemTag> {
         19 => vec![ItemTag::Food],
         22 => vec![ItemTag::Boat],
         _ => Vec::new(),
+    };
+    if !crate::source::tokens::bit(wear_flags, 0) {
+        tags.push(ItemTag::Fixture);
     }
+    tags
 }
 
 /// `ITEM_WEAR_*` bits (`structs.h:393`) → equipment slots (`structs.h:342`).
@@ -2155,6 +2169,7 @@ fn map_quest(
             QuestStepDef::Collect {
                 item,
                 count: quantity,
+                consume: None,
             }
         }
         // AQ_ROOM_FIND: reach a room.
@@ -2242,15 +2257,18 @@ fn map_quest(
             origin: QuestOrigin::Authored,
             requires: map_quest_requirements(raw),
             on_complete: Vec::new(),
+            // tbaMUD's quest flag bit 0 marks a repeatable quest; the engine
+            // now models that directly (D-14), so it is no longer a pseudo-flag.
+            repeatable: raw.flags & 1 != 0,
         },
     ))
 }
 
-/// The quest's chain edges and flags, as the D-14 schema records them.
+/// The quest's chain edges, as the D-14 schema records them.
 ///
 /// `prereq`, `prev_quest` and `next_quest` name the quests that must already
-/// be complete; the repeatable bit is a quest flag. These were named drops
-/// before the engine grew `QuestRequirements`.
+/// be complete. These were named drops before the engine grew
+/// `QuestRequirements`.
 fn map_quest_requirements(raw: &RawQuest) -> QuestRequirements {
     let mut requires = QuestRequirements::default();
     for vnum in [raw.prereq, raw.prev_quest, raw.next_quest] {
@@ -2260,9 +2278,6 @@ fn map_quest_requirements(raw: &RawQuest) -> QuestRequirements {
                 requires.quests.push(quest);
             }
         }
-    }
-    if raw.flags & 1 != 0 {
-        requires.flags.push(SmolStr::new("repeatable"));
     }
     requires
 }
@@ -2583,6 +2598,12 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn an_object_without_the_take_bit_is_a_fixture() {
+        assert_eq!(map_item_tags(23, 0), [ItemTag::Drink, ItemTag::Fixture]);
+        assert_eq!(map_item_tags(5, 0b10_0000_0000_0001), [ItemTag::Weapon]);
+    }
 
     #[test]
     fn a_record_of_unknown_attach_type_is_still_counted_in_the_lines() {

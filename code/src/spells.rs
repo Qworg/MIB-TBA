@@ -34,8 +34,8 @@
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    CarriedBy, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId, NpcKey, Player,
-    PlayerDefeated, SessionState, spawn_item_carried_by_entity,
+    CarriedBy, InParty, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId,
+    NpcKey, Party, Player, PlayerDefeated, SessionState, spawn_item_carried_by_entity,
 };
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -48,8 +48,11 @@ use crate::combat::{
     SaveType, TbaCombatant, TbaHidden, TbaProgress, TbaRng, TbaSaves, default_class,
     mag_savingthrow,
 };
-use crate::content::{AffectDef, Position, SaveEffect, SpellDef, SpellKind, SpellTarget};
+use crate::content::{
+    AffectDef, NpcBehaviour, Position, SaveEffect, SpellDef, SpellKind, SpellTarget,
+};
 use crate::module::TbaContent;
+use crate::skills::{MSG_NO_PK, MSG_PROTECTED, npc_behaviour_contains, room_is_peaceful};
 use crate::views::{ActorView, NpcView};
 
 /// Combat rounds a cast buff lasts when the spell carries no source pulse
@@ -254,6 +257,16 @@ fn split_unquoted<'a>(
         }
     }
     None
+}
+
+/// The spell a `cast` line names, quoted or not; `None` for any other line.
+pub(crate) fn cast_spell_id(content: &TbaContent, line: &str) -> Option<SmolStr> {
+    let cast = parse_cast_line(line)?;
+    if cast.quoted {
+        resolve_spell(content, &cast.spell).map(|(id, _)| id.clone())
+    } else {
+        split_unquoted(content, &cast.spell).map(|(id, _, _)| id.clone())
+    }
 }
 
 /// Whether a spell is aimed aggressively: a hostile spell needs an explicit
@@ -497,7 +510,7 @@ pub(crate) fn plan_cast<'a>(
     actors: &ActorView<'_, '_>,
     npcs: &NpcView<'_, '_>,
     hidden: &StealthView<'_, '_>,
-    parties: Option<&crate::party::TbaParties>,
+    party_members: Option<&[Entity]>,
 ) -> CastOutcome<'a> {
     let ActorView {
         sessions: _,
@@ -510,6 +523,7 @@ pub(crate) fn plan_cast<'a>(
     let NpcView {
         npcs: npc_query,
         keys: _,
+        rooms: _,
     } = npcs;
     let Some(parsed) = parse_cast_line(line) else {
         return CastOutcome::NotCast;
@@ -558,6 +572,16 @@ pub(crate) fn plan_cast<'a>(
         return CastOutcome::Denied(format!("You do not know the spell '{spell_name}'."));
     }
 
+    // `do_cast` refuses a spell above the caster's level with the same words as
+    // one the class never learns (`spell_parser.c:541-544`).
+    if spell
+        .min_level
+        .get(caster_class.as_str())
+        .is_some_and(|level| caster_level < *level)
+    {
+        return CastOutcome::Denied("You do not know that spell!".to_owned());
+    }
+
     // Level-scaled cost (`mag_manacost`, spell_parser.c:58-62).
     let cost = mana_cost(spell, &caster_class, caster_level);
     if mana < cost as i32 {
@@ -587,7 +611,10 @@ pub(crate) fn plan_cast<'a>(
                     .filter(|(_, _, location)| Some(location.room) == room)
                     .map(|(entity, _, _)| entity),
             );
-            if !is_hostile(spell) {
+            if is_hostile(spell) {
+                // An area attack spares the other players (`pk_setting = 0`).
+                in_room.retain(|entity| !players.contains(*entity));
+            } else {
                 in_room.push(session);
             }
             in_room
@@ -596,10 +623,8 @@ pub(crate) fn plan_cast<'a>(
         // caster in no party is a party of one.
         SpellTarget::Party => {
             let mut members = vec![session];
-            if let (Some(parties), Some(here)) = (parties, room)
-                && let Some(list) = parties.members_of(session)
-            {
-                for member in list {
+            if let (Some(list), Some(here)) = (party_members, room) {
+                for &member in list {
                     if member != session
                         && players
                             .get(member)
@@ -674,12 +699,34 @@ pub(crate) fn plan_cast<'a>(
                     );
                 }
             }
-            None if is_hostile(spell) => {
-                return CastOutcome::Denied("Upon whom should the spell be cast?".to_owned());
-            }
+            // `TAR_FIGHT_VICT`: mid-fight, a hostile spell goes at the opponent.
+            None if is_hostile(spell) => match caster.target {
+                Some(foe) => vec![foe],
+                None => {
+                    return CastOutcome::Denied("Upon whom should the spell be cast?".to_owned());
+                }
+            },
             None => vec![session],
         },
     };
+
+    if is_hostile(spell) {
+        if targets.iter().any(|target| players.contains(*target)) {
+            return CastOutcome::Denied(MSG_NO_PK.to_owned());
+        }
+        if targets.iter().any(|target| {
+            npc_behaviour_contains(*target, NpcBehaviour::NoKill, content, &npcs.keys)
+        }) && spell.target == SpellTarget::Victim
+        {
+            return CastOutcome::Denied(MSG_PROTECTED.to_owned());
+        }
+        // `call_magic`, `spell_parser.c:199-204`.
+        if room.is_some_and(|room| room_is_peaceful(room, &npcs.rooms)) {
+            return CastOutcome::Denied(
+                "A flash of white light fills the room, dispelling your violent magic!".to_owned(),
+            );
+        }
+    }
 
     // Resolve the targets here, so the apply phase decides nothing: it reads
     // the plan's plain values.
@@ -702,9 +749,10 @@ pub(crate) fn plan_cast<'a>(
 /// stays inside the engine's system-parameter limit (16).
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct CastContext<'w, 's> {
-    pub claimed: Option<Res<'w, crate::dg::intake::commands::DgClaimed>>,
+    pub claimed: Option<Res<'w, HandledCommands>>,
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
-    pub parties: Option<Res<'w, crate::party::TbaParties>>,
+    pub in_party: Query<'w, 's, &'static InParty>,
+    pub party_entities: Query<'w, 's, &'static Party>,
 }
 
 /// `BridgeSet::Game`: translate `cast '<spell>' [target]` into a spell effect.
@@ -726,6 +774,7 @@ pub fn handle_cast_command(
     ),
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
+    poisoned: Query<&'static crate::poison::TbaPoison>,
     context: CastContext<'_, '_>,
 ) {
     // The views are this system's own access. The free functions below keep
@@ -742,6 +791,7 @@ pub fn handle_cast_command(
     let NpcView {
         npcs: npc_query,
         keys: _,
+        rooms: _,
     } = &npcs;
     let empty = TbaContent::default();
     let content = content.as_deref().unwrap_or(&empty);
@@ -762,6 +812,13 @@ pub fn handle_cast_command(
         let PlayerInput::RawLine(line) = &msg.input else {
             continue;
         };
+        let party_members: Vec<Entity> = context
+            .in_party
+            .get(session)
+            .ok()
+            .and_then(|link| context.party_entities.get(link.0).ok())
+            .map(|party| party.members.clone())
+            .unwrap_or_default();
         let plan = match plan_cast(
             session,
             line,
@@ -770,7 +827,7 @@ pub fn handle_cast_command(
             &actors,
             &npcs,
             &hidden,
-            context.parties.as_deref(),
+            Some(&party_members),
         ) {
             CastOutcome::NotCast => continue,
             CastOutcome::Denied(message) => {
@@ -856,6 +913,7 @@ pub fn handle_cast_command(
                 &mut defeated,
                 &mut npc_defeated,
                 &mut damage_events,
+                &poisoned,
             );
         }
 
@@ -912,6 +970,7 @@ fn apply_spell_to_target(
     defeated: &mut MessageWriter<PlayerDefeated>,
     npc_defeated: &mut MessageWriter<NpcDefeated>,
     damage_events: &mut MessageWriter<TbaDamage>,
+    poisoned_query: &Query<&'static crate::poison::TbaPoison>,
 ) {
     let Cast {
         content,
@@ -1073,7 +1132,15 @@ fn apply_spell_to_target(
             let Some(affect) = &spell.affect else {
                 return;
             };
-            let rounds = affect_rounds(spell, caster_level);
+            let poison_spell = spell_id.as_str() == "poison";
+            // Circle's combat rounds are 3 s and its MUD hour is 75 s: an
+            // affect whose source duration is in hours (`poison` = level) lasts
+            // 25 rounds per hour in the round-ticked buff list.
+            let rounds = if poison_spell {
+                affect_rounds(spell, caster_level).saturating_mul(25)
+            } else {
+                affect_rounds(spell, caster_level)
+            };
             add_buff(
                 target,
                 affect.clone(),
@@ -1082,7 +1149,26 @@ fn apply_spell_to_target(
                 buffs,
                 commands,
             );
-            if spell.kind == SpellKind::Debuff {
+            if poison_spell {
+                let hours = spell.duration.saturating_add(
+                    u32::try_from(spell.duration_bonus.bonus(caster_level)).unwrap_or(0),
+                );
+                let target_entity = target;
+                commands.queue(move |world: &mut World| {
+                    crate::poison::apply(world, target_entity, hours);
+                });
+                if target != session {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("{target_name} gets violently ill!"),
+                    );
+                }
+                if resolved.is_player {
+                    output.write(text(target, "You feel very sick."));
+                }
+            } else if spell.kind == SpellKind::Debuff {
                 if target != session {
                     tell_caster(
                         output,
@@ -1109,6 +1195,31 @@ fn apply_spell_to_target(
             }
         }
         SpellKind::Detect => {
+            if spell_id.as_str() == "detect_poison" {
+                let target_is_poisoned = poisoned_query.get(target).is_ok();
+                if target == session {
+                    if target_is_poisoned {
+                        output.write(text(target, "You can sense poison in your blood."));
+                    } else {
+                        output.write(text(target, "You feel healthy."));
+                    }
+                } else if target_is_poisoned {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("You sense that {target_name} is poisoned."),
+                    );
+                } else {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("You sense that {target_name} is healthy."),
+                    );
+                }
+                return;
+            }
             tell_caster(
                 output,
                 caster_hears,
@@ -1135,8 +1246,30 @@ fn apply_spell_to_target(
             let Some(cured) = spell.cures.clone() else {
                 return;
             };
-            let removed = remove_affect(target, &cured, buffs);
-            if removed {
+            let mut removed = remove_affect(target, &cured, buffs);
+            if cured.as_str() == "poison" {
+                if poisoned_query.get(target).is_ok() {
+                    let target_entity = target;
+                    commands.queue(move |world: &mut World| {
+                        crate::poison::cure(world, target_entity);
+                    });
+                    removed = true;
+                }
+                if removed {
+                    output.write(text(target, "A warm feeling runs through your body!"));
+                    if let Some(room) = room {
+                        broadcast(
+                            players,
+                            room,
+                            target,
+                            output,
+                            &format!("{target_name} looks better."),
+                        );
+                    }
+                } else if resolved.is_player {
+                    output.write(text(target, "Nothing seems to happen."));
+                }
+            } else if removed {
                 output.write(text(target, format!("You feel the {cured} leave you.")));
             }
         }
@@ -1394,6 +1527,7 @@ pub fn cast_spell_at_level(
         MessageWriter<'w, NpcDefeated>,
         MessageWriter<'w, TbaDamage>,
         Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
+        Query<'w, 's, &'static crate::poison::TbaPoison>,
     );
 
     world.init_resource::<TbaRng>();
@@ -1418,6 +1552,7 @@ pub fn cast_spell_at_level(
             mut npc_defeated,
             mut damage_events,
             purses,
+            poisoned,
         )) = state.get_mut(world)
         else {
             return false;
@@ -1431,7 +1566,7 @@ pub fn cast_spell_at_level(
             progress: _,
             carried: _,
         } = &actors;
-        let NpcView { npcs, keys: _ } = &npc_view;
+        let NpcView { npcs, .. } = &npc_view;
         let wanted = normalize(spell_id);
         let Some((spell_id, spell)) = content
             .spells
@@ -1505,6 +1640,7 @@ pub fn cast_spell_at_level(
                 &mut defeated,
                 &mut npc_defeated,
                 &mut damage_events,
+                &poisoned,
             );
         }
         true

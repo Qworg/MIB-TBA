@@ -25,12 +25,14 @@
 
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
-use mib_stdlib::prelude::{CarriedBy, Item, Location, Npc, Player, SessionState};
+use mib_stdlib::prelude::{
+    Accounts, AutonomyClock, CarriedBy, Item, Location, Npc, Player, SanctionKind, SessionState,
+};
 
 use crate::combat::commands::text;
 use crate::combat::{TbaCombatant, TbaProgress};
 use crate::content::Position;
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
 use crate::module::TbaContent;
 use crate::views::ActorView;
 
@@ -568,11 +570,56 @@ fn list_socials(
     write_prompt(output, session);
 }
 
+/// `CommandSet::PreRoute`: refuse a muted player's social, as the engine refuses
+/// their `say` and `emote`. The engine cannot do it itself: a social is a pack
+/// verb whose effect it does not know.
+pub fn refuse_muted_socials(
+    mut reader: MessageReader<CommandReceived>,
+    mut handled: ResMut<HandledCommands>,
+    players: Query<&Player>,
+    accounts: Option<Res<Accounts>>,
+    clock: Option<Res<AutonomyClock>>,
+    mut output: MessageWriter<OutputEvent>,
+) {
+    let (Some(accounts), Some(clock)) = (accounts, clock) else {
+        return;
+    };
+    for msg in reader.read() {
+        let PlayerInput::RawLine(line) = &msg.input else {
+            continue;
+        };
+        if handled.is_handled(msg.id)
+            || !matches!(parse_social_line(line), Some(SocialCommand::Act { .. }))
+        {
+            continue;
+        }
+        let Ok(player) = players.get(msg.session) else {
+            continue;
+        };
+        let now = clock.now() as i64;
+        let Some(mute) = accounts
+            .sanctions()
+            .active(SanctionKind::Mute, player.account_id, now)
+        else {
+            continue;
+        };
+        handled.mark_handled(msg.id);
+        output.write(OutputEvent {
+            session: msg.session,
+            payload: OutboundPayload::error(
+                ErrorKind::UnknownCommand,
+                mute.notice(SanctionKind::Mute),
+            ),
+        });
+        write_prompt(&mut output, msg.session);
+    }
+}
+
 /// `BridgeSet::Game`: translate `social`/`socials` raw lines into emotes.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn handle_social_commands(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     actors: ActorView<'_, '_>,
     npcs: Query<(Entity, &Npc, &Location)>,
     combatants: Query<&TbaCombatant>,

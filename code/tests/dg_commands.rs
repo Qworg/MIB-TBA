@@ -303,6 +303,7 @@ fn a_moved_player_is_registered_and_shown_the_room() {
             name: "Alice".into(),
             room: temple,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
     let (a, sq) = (uid(&mut app, alice), uid(&mut app, square));
@@ -387,10 +388,9 @@ fn an_object_goes_to_a_room_a_carrier_and_a_container() {
     let sword = item_on_ground(&mut app, temple, 3001, "a sword");
     let lamp = item_on_ground(&mut app, temple, 3003, "a lamp");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 1,
-        contents: Vec::new(),
-    });
+    app.world_mut()
+        .entity_mut(sack)
+        .insert(Container { capacity: 1 });
     let ids = [temple, square, guard, sword, lamp, sack].map(|e| uid(&mut app, e));
     let [t, sq, g, sw, la, sa] = ids;
 
@@ -418,8 +418,10 @@ fn an_object_goes_to_a_room_a_carrier_and_a_container() {
         assert_eq!(host.room_contents(t), [sa]);
     });
     assert_eq!(
-        app.world().get::<Container>(sack).unwrap().contents,
-        [sword, lamp]
+        app.world()
+            .get::<ContainerContents>(sack)
+            .map(ContainerContents::entities),
+        Some(&[sword, lamp][..])
     );
 }
 
@@ -429,16 +431,10 @@ fn detaching_an_object_leaves_it_in_no_place() {
     let temple = room(&mut app, 3001);
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
-    let inside = item_inside(&mut app, sack, 3001, "a sword");
     app.world_mut()
-        .get_mut::<Container>(sack)
-        .unwrap()
-        .contents
-        .push(inside);
+        .entity_mut(sack)
+        .insert(Container { capacity: 5 });
+    let inside = item_inside(&mut app, sack, 3001, "a sword");
     let carried = item_carried(&mut app, guard, 3003, "a lamp");
     let [sa, i, c, g] = [sack, inside, carried, guard].map(|e| uid(&mut app, e));
 
@@ -454,10 +450,8 @@ fn detaching_an_object_leaves_it_in_no_place() {
     });
     assert!(
         app.world()
-            .get::<Container>(sack)
-            .unwrap()
-            .contents
-            .is_empty()
+            .get::<ContainerContents>(sack)
+            .is_none_or(|contents| contents.entities().is_empty())
     );
 }
 
@@ -550,16 +544,10 @@ fn extracting_a_worn_or_contained_object_clears_where_it_was() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let worn = item_worn(&mut app, guard, WearSlot::Wield, 3001, "a sword");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 5,
-        contents: Vec::new(),
-    });
-    let held = item_inside(&mut app, sack, 3003, "a lamp");
     app.world_mut()
-        .get_mut::<Container>(sack)
-        .unwrap()
-        .contents
-        .push(held);
+        .entity_mut(sack)
+        .insert(Container { capacity: 5 });
+    let held = item_inside(&mut app, sack, 3003, "a lamp");
     let [g, w, sa, h] = [guard, worn, sack, held].map(|e| uid(&mut app, e));
     run(&mut app, |host| {
         host.cmd_extract_obj(w);
@@ -571,10 +559,8 @@ fn extracting_a_worn_or_contained_object_clears_where_it_was() {
     assert!(worn_set.is_empty());
     assert!(
         app.world()
-            .get::<Container>(sack)
-            .unwrap()
-            .contents
-            .is_empty()
+            .get::<ContainerContents>(sack)
+            .is_none_or(|contents| contents.entities().is_empty())
     );
 }
 
@@ -751,10 +737,9 @@ fn an_object_overwritten_takes_the_new_vnum_and_keeps_its_place() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_carried(&mut app, guard, 3002, "a sack");
     let inner = item_inside(&mut app, sack, 3003, "a lamp");
-    app.world_mut().entity_mut(sack).insert(Container {
-        capacity: 1,
-        contents: vec![inner],
-    });
+    app.world_mut()
+        .entity_mut(sack)
+        .insert(Container { capacity: 1 });
     let [g, sa, i] = [guard, sack, inner].map(|e| uid(&mut app, e));
     let temp = run(&mut app, |host| host.cmd_read_object(3001)).expect("temp");
     run(&mut app, |host| {
@@ -768,8 +753,8 @@ fn an_object_overwritten_takes_the_new_vnum_and_keeps_its_place() {
     // No longer a container, but what was inside stays inside.
     assert_eq!(
         app.world()
-            .get::<Container>(sack)
-            .map(|c| c.contents.clone()),
+            .get::<ContainerContents>(sack)
+            .map(|c| c.entities().to_vec()),
         Some(vec![inner]),
     );
 }
@@ -995,7 +980,7 @@ fn following_and_unfollowing() {
     let alice = player(&mut app, temple, "Alice", 7);
     let [g, a] = [guard, alice].map(|e| uid(&mut app, e));
     run(&mut app, |host| host.cmd_follow(g, a));
-    let following = *app.world().get::<TbaFollowing>(guard).unwrap();
+    let following = *app.world().get::<Following>(guard).unwrap();
     assert_eq!((following.leader, following.last_room), (alice, temple));
     run(&mut app, |host| {
         host.cmd_follow(g, g);
@@ -1003,7 +988,7 @@ fn following_and_unfollowing() {
         host.cmd_unfollow(g);
         host.cmd_unfollow(654_321);
     });
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 // -- exits and doors -----------------------------------------------------------------
@@ -1391,6 +1376,7 @@ fn mteleport_moves_a_player_and_shows_the_room() {
             name: "Alice".into(),
             room: alice_room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
     let g = uid(&mut app, guard);
@@ -1503,10 +1489,7 @@ fn mfollow_and_mhunt_act_on_the_target() {
     let guard2 = npc(&mut app, guard_room, 3001, "the second guard");
     let g2 = uid(&mut app, guard2);
     run_trigger(&mut app, g2, 702);
-    assert_eq!(
-        app.world().get::<TbaFollowing>(guard2).unwrap().leader,
-        alice
-    );
+    assert_eq!(app.world().get::<Following>(guard2).unwrap().leader, alice);
     assert_eq!(unsupported(&app, "mhunt"), 1);
     let _ = g;
 }
@@ -1720,7 +1703,7 @@ fn an_extracted_character_is_not_fought_followed_or_hunted() {
     });
     let state = app.world().get::<TbaCombatant>(guard).unwrap();
     assert_eq!((state.target, state.position), (None, Position::Standing));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
     assert_eq!(unsupported(&app, "mhunt"), 0);
 }
 
@@ -1732,9 +1715,9 @@ fn extracting_a_leader_stops_its_followers() {
     let beggar = npc(&mut app, temple, 3002, "the beggar");
     let [g, b] = [guard, beggar].map(|e| uid(&mut app, e));
     run(&mut app, |host| host.cmd_follow(g, b));
-    assert!(app.world().get::<TbaFollowing>(guard).is_some());
+    assert!(app.world().get::<Following>(guard).is_some());
     run(&mut app, |host| host.cmd_extract_char(b));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 #[test]
@@ -1838,7 +1821,7 @@ fn following_oneself_is_refused() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let g = uid(&mut app, guard);
     run(&mut app, |host| host.cmd_follow(g, g));
-    assert!(app.world().get::<TbaFollowing>(guard).is_none());
+    assert!(app.world().get::<Following>(guard).is_none());
 }
 
 #[test]
@@ -2240,7 +2223,6 @@ fn equipping_a_player_whose_saved_worn_set_is_not_relinked_keeps_the_set() {
 #[test]
 fn a_teleported_leader_does_not_drag_its_followers() {
     let mut app = world();
-    app.add_systems(Update, follow_system);
     let temple = room(&mut app, 3001);
     let square = room(&mut app, 3002);
     let alice = player(&mut app, temple, "Alice", 7);
@@ -2254,6 +2236,10 @@ fn a_teleported_leader_does_not_drag_its_followers() {
     });
     app.update();
     assert_eq!(location(&app, alice), Some(square));
+    // The pack's move path re-anchors the follower, so a later stdlib follow
+    // pass does not drag it after the teleport.
+    let following = app.world().get::<Following>(guard).expect("guard follows");
+    assert_eq!(following.last_room, square);
     assert_eq!(location(&app, guard), Some(temple));
 }
 

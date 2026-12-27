@@ -71,6 +71,7 @@ pub fn room(app: &mut App, vnum: u32) -> Entity {
                 description: FormattedText::default(),
                 num: vnum,
                 area: "test".into(),
+                region: None,
                 coord: (0, 0, 0),
                 tags: BTreeSet::new(),
                 media: Vec::new(),
@@ -82,6 +83,7 @@ pub fn room(app: &mut App, vnum: u32) -> Entity {
                 ambient_stamp: None,
                 ambient_phases: Default::default(),
                 ambient_weather: Default::default(),
+                ambient_world_flags: Default::default(),
                 time: None,
                 weather_state: None,
             },
@@ -128,6 +130,7 @@ fn item_bundle(vnum: u32, name: &str) -> Item {
         description: String::new(),
         value: None,
         tags: Vec::new(),
+        quantity: 1,
     }
 }
 

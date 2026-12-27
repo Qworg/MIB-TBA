@@ -11,7 +11,7 @@ use dg_vm::Uid;
 use dg_vm::dispatch::{bribe_mtrigger, give_otrigger, receive_mtrigger};
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{
-    CarriedBy, ContainedBy, GroundItem, Item, Location, Npc, NpcKey, Player, QuestEvent,
+    CarriedBy, ContainedBy, GroundItem, Location, Npc, NpcKey, Player, QuestEvent, Wallet,
 };
 
 use super::common::{
@@ -19,15 +19,15 @@ use super::common::{
     matches_after, money_desc, names_thing, one_argument, split_number, tell, tell_room,
 };
 use super::gate::{has_extra_flag, item_name};
-use crate::combat::TbaGold;
 use crate::content::ItemExtraFlag;
 use crate::dg::host::EcsHost;
+use crate::dg::mobcmd::quest_item;
 use crate::module::TbaContent;
-use dg_vm::{BaseHost, WorldHost};
+use dg_vm::WorldHost;
 
 /// The coins a non-player character carries.
 ///
-/// The pack models a purse for players only (`TbaGold`); this holds what a
+/// The pack models a purse for players only (`Wallet`); this holds what a
 /// player gives an NPC, so `give <n> coins <mob>` and the `bribe` trigger have
 /// something to move.
 pub use crate::dg::chardata::TbaNpcPurse;
@@ -214,7 +214,22 @@ fn perform_give(host: &mut EcsHost<'_>, ch: Entity, victim: Entity, obj: Uid) {
         );
         return;
     }
-    host.unsupported("carry_limit", "the pack has no carrying capacity or weight");
+    if crate::carry::carried_count(host.world, victim)
+        >= crate::carry::max_count(host.world, victim)
+    {
+        tell(
+            host.world,
+            ch,
+            &format!("{} seems to have their hands full.", host.name(victim_uid)),
+        );
+        return;
+    }
+    let carrying = crate::carry::carried_weight(host.world, victim)
+        .saturating_add(crate::carry::total_weight(host.world, item));
+    if carrying > crate::carry::max_weight(host.world, victim) {
+        tell(host.world, ch, "They can't carry that much weight.");
+        return;
+    }
     host.world
         .entity_mut(item)
         .remove::<(Location, GroundItem, ContainedBy)>()
@@ -231,16 +246,28 @@ fn perform_give(host: &mut EcsHost<'_>, ch: Entity, victim: Entity, obj: Uid) {
         &format!("{giver} gives {name} to {receiver}."),
         &[victim],
     );
-    // The same event the engine's `give` raises for the player who now holds it.
-    if host.world.get::<Player>(victim).is_some()
-        && let Some(def_id) = host.world.get::<Item>(item).map(|item| item.def_id.clone())
-        && let Some(mut events) = host.world.get_resource_mut::<Messages<QuestEvent>>()
-    {
-        events.write(QuestEvent::Collected {
+    // The same events the engine's `give` raises, for both ends.
+    let npc = host.world.get::<NpcKey>(victim).map(|key| key.0.clone());
+    quest_item(host.world, ch, item, |item, units| match npc {
+        Some(npc) => QuestEvent::Delivered {
+            player: ch,
+            item,
+            npc,
+            units,
+        },
+        None => QuestEvent::Released {
+            player: ch,
+            item,
+            units,
+        },
+    });
+    quest_item(host.world, victim, item, |item, units| {
+        QuestEvent::Collected {
             player: victim,
-            item: def_id,
-        });
-    }
+            item,
+            units,
+        }
+    });
 }
 
 /// The coins a character holds.
@@ -260,7 +287,9 @@ pub fn gold_of(world: &World, ch: Entity) -> u32 {
             })
             .unwrap_or(0)
     } else {
-        world.get::<TbaGold>(ch).map_or(0, |gold| gold.0)
+        world
+            .get::<Wallet>(ch)
+            .map_or(0, |gold| u32::try_from(gold.gold).unwrap_or(u32::MAX))
     }
 }
 
@@ -288,7 +317,7 @@ fn set_gold(world: &mut World, ch: Entity, amount: u32) {
             }
         }
     } else if world.get::<Player>(ch).is_some() {
-        world.entity_mut(ch).insert(TbaGold(amount));
+        world.entity_mut(ch).insert(Wallet::new(u64::from(amount)));
     }
 }
 

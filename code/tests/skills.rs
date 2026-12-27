@@ -131,7 +131,6 @@ fn test_app(content: TbaContent) -> App {
     let mut app = App::new();
     app.insert_resource(content);
     app.insert_resource(TbaRng::from_seed(SEED));
-    app.init_resource::<RoomOccupants>();
     app.init_resource::<VisibilityPolicy>();
     app.add_message::<OutputEvent>();
     app.add_message::<CommandReceived>();
@@ -145,17 +144,13 @@ fn test_app(content: TbaContent) -> App {
             // state both before the consumers (a direct `TbaHidden` insert)
             // and after the command handlers (a `hide` this frame).
             sync_concealment,
-            maintain_room_occupants,
             handle_combat_commands,
             handle_skill_commands,
             sync_concealment,
         )
             .chain(),
     );
-    app.add_systems(
-        FixedUpdate,
-        (maintain_room_occupants, auto_engage_system).chain(),
-    );
+    app.add_systems(FixedUpdate, auto_engage_system);
     app
 }
 
@@ -306,6 +301,7 @@ fn spawn_room_with_door(app: &mut App, direction: ExitKey, pickable: bool) -> En
             difficulty: 0,
             default_closed: true,
             default_locked: true,
+            relock_secs: None,
         },
     );
     let mut state = RoomState::default();
@@ -885,11 +881,10 @@ fn detector_can_target_a_concealed_player() {
     );
     run_game(&mut app);
 
-    assert_eq!(
-        target_of(&app, hero),
-        Some(shadow),
-        "a detector can target a concealed player"
-    );
+    // Found, and refused for being a player rather than for being unseen.
+    let said = drain_text(&mut app).join("\n");
+    assert!(said.contains("You can't attack other players"), "{said}");
+    assert_eq!(target_of(&app, hero), None);
 }
 
 #[test]

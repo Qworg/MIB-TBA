@@ -8,14 +8,13 @@
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{
-    LoadedContent, Location, Npc, NpcDef, NpcId, NpcKey, NpcsSection, Player, Room, claim_follower,
-    set_following, spawn_npc,
+    LoadedContent, Location, Npc, NpcDef, NpcId, NpcKey, NpcsSection, Player, Room, Wallet,
+    claim_follower, set_following, spawn_npc,
 };
 
-use crate::combat::TbaGold;
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 use crate::module::TbaContent;
 
@@ -89,7 +88,8 @@ pub fn petshop_system(world: &mut World, mut cursor: Local<MessageCursor<Command
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }
@@ -145,7 +145,7 @@ pub fn petshop_system(world: &mut World, mut cursor: Local<MessageCursor<Command
             claim_id(world, msg.id, msg.session);
             continue;
         };
-        if world.get::<TbaGold>(msg.session).map_or(0, |gold| gold.0) < price {
+        if world.get::<Wallet>(msg.session).map_or(0, |gold| gold.gold) < u64::from(price) {
             send_to_char(world, msg.session, "You don't have enough gold!\r\n");
             claim_id(world, msg.id, msg.session);
             continue;
@@ -183,8 +183,8 @@ pub fn petshop_system(world: &mut World, mut cursor: Local<MessageCursor<Command
             continue;
         }
         set_following(world, pet, true);
-        if let Some(mut gold) = world.get_mut::<TbaGold>(msg.session) {
-            gold.0 = gold.0.saturating_sub(price);
+        if let Some(mut gold) = world.get_mut::<Wallet>(msg.session) {
+            gold.gold = gold.gold.saturating_sub(u64::from(price));
         }
         send_to_char(world, msg.session, "May you enjoy your pet.\r\n");
         claim_id(world, msg.id, msg.session);

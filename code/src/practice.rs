@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use mib_core::prelude::{CommandReceived, PlayerInput};
+use mib_core::prelude::{CommandReceived, HandledCommands, PlayerInput};
 use mib_stdlib::prelude::{Location, Player};
 use smol_str::SmolStr;
 
 use crate::combat::{TbaCombatant, TbaProgress};
-use crate::dg::intake::commands::{DgClaimed, claim_id, is_claimed};
+use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
 use crate::module::TbaContent;
 use crate::skills::{SKILL_LEARNED, skill_min_level};
@@ -122,17 +122,42 @@ impl TbaPractice {
     }
 }
 
+/// The practice record `do_start` gives a new character: the first level's
+/// sessions, and a thief's first percentages (`class.c:1455-1463`).
+pub fn starting_practice(class: &str, wisdom: i32) -> TbaPractice {
+    let mut practice = TbaPractice::default();
+    if class == "thief" {
+        for (skill, percent) in [
+            ("sneak", 10),
+            ("hide", 5),
+            ("steal", 15),
+            ("backstab", 10),
+            ("pick_lock", 10),
+            ("track", 10),
+        ] {
+            practice.set_percent(skill, percent);
+        }
+    }
+    award_level_practices(&mut practice, class, wisdom);
+    practice
+}
+
 /// `CharacterCreated`: every player gets the Circle practice record.
 pub fn ensure_practice(
     mut created: MessageReader<mib_stdlib::prelude::CharacterCreated>,
+    content: Option<Res<TbaContent>>,
     players: Query<Entity, (With<Player>, Without<TbaPractice>)>,
     mut commands: Commands,
 ) {
     for event in created.read() {
         if players.contains(event.session) {
-            commands
-                .entity(event.session)
-                .insert(TbaPractice::default());
+            let class = content.as_deref().map(|content| {
+                crate::combat::resolve_class_key(content, event.archetype.as_deref())
+            });
+            commands.entity(event.session).insert(starting_practice(
+                class.as_deref().unwrap_or_default(),
+                crate::combat::BASE_ATTRIBUTE,
+            ));
         }
     }
 }
@@ -149,7 +174,8 @@ pub fn handle_practice_commands(
         cursor.read(messages).cloned().collect()
     };
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }
@@ -164,9 +190,14 @@ pub fn handle_practice_commands(
             Some(index) => (&line[..index], line[index + 1..].trim()),
             None => (line, ""),
         };
-        if !verb.eq_ignore_ascii_case("practice") {
+        // `skills`, the engine's word, lists the same thing.
+        let argument = if verb.eq_ignore_ascii_case("skills") {
+            ""
+        } else if verb.eq_ignore_ascii_case("practice") {
+            argument
+        } else {
             continue;
-        }
+        };
         let Some(room) = world
             .get::<Location>(msg.session)
             .map(|location| location.room)
@@ -179,7 +210,15 @@ pub fn handle_practice_commands(
                 proc.0 == crate::content::SpecProc::Guild && location.room == room
             })
         };
-        if !at_guild {
+        // Away from a guildmaster `do_practice` still lists what is known, and
+        // refuses to teach (`act.other.c`).
+        if !at_guild && !argument.is_empty() {
+            send_to_char(
+                world,
+                msg.session,
+                "You can only practice skills in your guild.\r\n",
+            );
+            claim_id(world, msg.id, msg.session);
             continue;
         }
         let Some((class, level, intelligence)) = world
@@ -346,12 +385,9 @@ pub fn practice_cast_gate(world: &mut World, mut cursor: Local<MessageCursor<Com
         };
         cursor.read(messages).cloned().collect()
     };
-    let content = world
-        .get_resource::<TbaContent>()
-        .cloned()
-        .unwrap_or_default();
     for msg in messages {
-        if !is_playing(world, msg.session) || is_claimed(world.get_resource::<DgClaimed>(), msg.id)
+        if !is_playing(world, msg.session)
+            || is_claimed(world.get_resource::<HandledCommands>(), msg.id)
         {
             continue;
         }
@@ -361,28 +397,26 @@ pub fn practice_cast_gate(world: &mut World, mut cursor: Local<MessageCursor<Com
         }) else {
             continue;
         };
-        let line = line.trim();
-        if !line
-            .get(..4)
-            .is_some_and(|head| head.eq_ignore_ascii_case("cast"))
-        {
+        let Some(content) = world.get_resource::<TbaContent>() else {
+            return;
+        };
+        let Some(spell_id) = crate::spells::cast_spell_id(content, line) else {
+            continue;
+        };
+        // `do_cast` refuses a spell above the caster's level before it looks at
+        // practice; the cast handler says so.
+        let too_high = world
+            .get::<TbaProgress>(msg.session)
+            .is_some_and(|progress| {
+                content
+                    .spells
+                    .get(&spell_id)
+                    .and_then(|spell| spell.min_level.get(&progress.class))
+                    .is_some_and(|level| progress.level < *level)
+            });
+        if too_high {
             continue;
         }
-        let rest = line[4..].trim_start();
-        let Some(rest) = rest.strip_prefix('\'') else {
-            continue;
-        };
-        let Some((spell, _)) = rest.split_once('\'') else {
-            continue;
-        };
-        let Some(spell_id) = content
-            .spells
-            .keys()
-            .find(|id| normalize(id).as_str() == normalize(spell).as_str())
-            .cloned()
-        else {
-            continue;
-        };
         let Some(practice) = world.get::<TbaPractice>(msg.session) else {
             continue;
         };

@@ -38,8 +38,6 @@ pub fn register(app: &mut App) {
             .after(zone_reset_system)
             .after(tick_item_timers)
             .after(ids::stamp_placement_order)
-            .after(mib_stdlib::prelude::maintain_room_occupants)
-            .after(crate::party::cleanup_parties_on_logout)
             .before(dg_pulse_system),
     );
 }

@@ -6,6 +6,9 @@
 # carries Circle's `init_spell_levels()` minimum level per class and skill
 # (`src/class.c:1652-1664`); a granted skill with no entry is usable at level 1.
 #
+# A class also learns every implemented spell `tba.spells` gives it a
+# `min_level` for; those need no entry here.
+#
 # `xp_table` and `thaco_table` are transcribed verbatim from tbaMUD's
 # `src/class.c`: `level_exp` and `thaco` respectively. Both keep the source's
 # level-0 sentinel at index 0 (`0` XP / `100` THAC0), so index L is level L.
@@ -14,9 +17,10 @@ classes:
   warrior:
     name: Warrior
     description: A master of arms, trained with every weapon and heavy armour.
-    hp_dice: 1d10
+    # class.c advance_level: rand_number(10, 15).
+    hp_dice: 1d6+9
     prime_attribute: str
-    granted_skills: [kick, bash, rescue]
+    granted_skills: [kick, bash, rescue, track]
     # class.c: level_exp(CLASS_WARRIOR, level).
     xp_table: [0, 1, 2000, 4000, 8000, 16000, 32000, 64000, 125000, 250000,
                500000, 750000, 1000000, 1250000, 1500000, 1850000, 2200000,
@@ -29,9 +33,10 @@ classes:
   thief:
     name: Thief
     description: A shadow, skilled at stealth, locks and the backstab.
-    hp_dice: 1d6
+    # class.c advance_level: rand_number(7, 13).
+    hp_dice: 1d7+6
     prime_attribute: dex
-    granted_skills: [sneak, hide, pick_lock, backstab]
+    granted_skills: [sneak, hide, pick_lock, steal, backstab, track]
     # class.c: level_exp(CLASS_THIEF, level).
     xp_table: [0, 1, 1250, 2500, 5000, 10000, 20000, 40000, 70000, 110000,
                160000, 220000, 440000, 660000, 880000, 1100000, 1500000,
@@ -45,7 +50,8 @@ classes:
   cleric:
     name: Cleric
     description: A servant of the gods, granted healing and protection.
-    hp_dice: 1d8
+    # class.c advance_level: rand_number(5, 10).
+    hp_dice: 1d6+4
     # class.c: `advance_level` grants a caster `rand_number(level, 1.5*level)`
     # capped at 10 mana per level; `1d10` is that range as a die.
     mana_dice: 1d10
@@ -64,7 +70,8 @@ classes:
   magic_user:
     name: Magic-User
     description: A scholar of the arcane, fragile but devastating.
-    hp_dice: 1d4
+    # class.c advance_level: rand_number(3, 8).
+    hp_dice: 1d6+2
     # class.c: `advance_level` grants a caster `rand_number(level, 1.5*level)`
     # capped at 10 mana per level; `1d10` is that range as a die.
     mana_dice: 1d10
@@ -83,16 +90,18 @@ classes:
 
 # CircleMUD `init_spell_levels()` for skills (`src/class.c:1652-1664`): the
 # minimum level a class may use each skill. The thieves learn sneak (1),
-# pick lock (2), backstab (3) and hide (5); the warriors learn kick (1),
-# rescue (3) and bash (12). `track` (thief 6 / warrior 9) is not modelled: no
-# `track` verb is declared for this pack.
+# pick lock (2), backstab (3), steal (4), hide (5) and track (6); the warriors
+# learn kick (1), rescue (3), track (9) and bash (12).
 skill_levels:
   warrior:
     kick: 1
     rescue: 3
+    track: 9
     bash: 12
   thief:
     sneak: 1
     pick_lock: 2
     backstab: 3
+    steal: 4
     hide: 5
+    track: 6

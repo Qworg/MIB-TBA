@@ -11,7 +11,7 @@
 //!   resource, after load and validation and before the world is live.
 //!
 //! The gameplay systems that consume [`TbaContent`] (zone resets, aggro, Circle
-//! combat) land in later phases; [`TbaPlugin`] is the seam they attach to.
+//! combat, commands, scripts) are registered by [`TbaPlugin`].
 
 use std::collections::BTreeMap;
 
@@ -19,24 +19,25 @@ use mib_content::prelude::{MibModule, PackAsset, SectionRegistry, section_defs};
 use mib_core::prelude::*;
 use mib_persist::prelude::DocKind;
 use mib_stdlib::prelude::{
-    CharacterCreated, CommandSet, ItemId, NpcId, PlayerDefeated, QuestEvent, SaveRegistry, SaveSet,
-    attach_pending_holders, handle_player_death, maintain_room_occupants, route_commands,
+    ArchetypeDef, ArchetypeRegistry, CharacterCreated, CommandSet, ItemId, NpcId, PlayerDefeated,
+    QuestEvent, SaveRegistry, SaveSet, ScoreContributors, attach_pending_holders,
+    emit_vitals_on_change, handle_player_death, route_commands,
 };
+use mib_stdlib::route::GamePhase;
 use smol_str::SmolStr;
 
 use crate::combat::{
-    NpcDefeated, TbaAlignment, TbaCombatant, TbaGold, TbaProgress, TbaRng, TbaRound, TbaRoundClock,
+    NpcDefeated, TbaAlignment, TbaCombatant, TbaProgress, TbaRng, TbaRound, TbaRoundClock,
 };
 use crate::content::{
-    ShopDef, ShopsSection, SocialsSection, SpellDef, SpellsSection, TbaClassDef, TbaClassesSection,
-    TbaItemDef, TbaItemsSection, TbaNpcStats, TbaNpcStatsSection, TbaSocialDef, ZoneDef,
-    ZonesSection,
+    ShopDef, ShopsSection, SocialsSection, SpellDef, SpellKind, SpellsSection, TbaClassDef,
+    TbaClassesSection, TbaItemDef, TbaItemsSection, TbaNpcStats, TbaNpcStatsSection, TbaSocialDef,
+    ZoneDef, ZonesSection,
 };
 use crate::dg::script::DgProtos;
 use crate::dg::vars::TbaTriggerVars;
 use crate::equipment::TbaEquipmentSave;
 use crate::items::TbaHourTicker;
-use crate::party::TbaParties;
 use crate::triggers::content::{TriggerDef, TriggerId, TriggersSection};
 use crate::triggers::quests::trigger_quest_bridge_system;
 use crate::zones::ZoneTracker;
@@ -122,6 +123,9 @@ impl MibModule for TbaModule {
         let spells = section_defs::<SpellsSection>(packs)
             .map(|defs| defs.spells.clone())
             .unwrap_or_default();
+        let mut classes = classes;
+        grant_class_spells(&mut classes, &spells);
+        world.insert_resource(archetypes(&classes));
         let shops = section_defs::<ShopsSection>(packs)
             .map(|defs| defs.shops.clone())
             .unwrap_or_default();
@@ -139,9 +143,10 @@ impl MibModule for TbaModule {
         // load is counted and skipped, never fatal.
         world.insert_resource(DgProtos::build(&triggers, &trigger_attachments));
 
+        let previous_zones = world.remove_resource::<ZoneTracker>();
         // The reset tracker is derived state, seeded from the same content so
         // it exists before the first `FixedUpdate`.
-        world.insert_resource(ZoneTracker::from_zones(&zones));
+        world.insert_resource(ZoneTracker::installed(&zones, previous_zones.as_ref()));
         world.insert_resource(TbaContent {
             zones,
             npc_stats,
@@ -155,6 +160,42 @@ impl MibModule for TbaModule {
             trigger_attachments,
         });
     }
+}
+
+/// Grant each class every spell `init_spell_levels()` gives it a level for
+/// (`tba.spells` `min_level`). A spell the pack cannot carry out yet
+/// ([`SpellKind::Utility`]) is left out, so nobody spends practices on it.
+fn grant_class_spells(
+    classes: &mut BTreeMap<SmolStr, TbaClassDef>,
+    spells: &BTreeMap<SmolStr, SpellDef>,
+) {
+    for (id, spell) in spells {
+        if spell.kind == SpellKind::Utility {
+            continue;
+        }
+        for class in spell.min_level.keys() {
+            if let Some(class) = classes.get_mut(class.as_str())
+                && !class.granted_skills.contains(id)
+            {
+                class.granted_skills.push(id.clone());
+            }
+        }
+    }
+}
+
+/// The classes as the engine's character creation offers them. Rebuilt on every
+/// install, so a hot reload that drops a class stops offering it.
+fn archetypes(classes: &BTreeMap<SmolStr, TbaClassDef>) -> ArchetypeRegistry {
+    let mut registry = ArchetypeRegistry::new();
+    for (id, class) in classes {
+        registry.register(ArchetypeDef {
+            id: id.to_string(),
+            name: class.name.clone(),
+            description: class.description.clone(),
+            starting_items: class.starting_items.clone(),
+        });
+    }
+    registry
 }
 
 /// TBA gameplay systems.
@@ -179,16 +220,47 @@ impl Plugin for TbaPlugin {
         app.init_resource::<TbaRng>();
         app.init_resource::<TbaRoundClock>();
         app.init_resource::<TbaHourTicker>();
+        app.add_systems(
+            FixedUpdate,
+            crate::items::spare_world_items.before(mib_stdlib::items::sweep_ground_items),
+        );
         // The engine's D-42 clock normally arrives with `StdlibPlugin` and is
         // seeded from `stdlib.time`; init it so a bare `TbaPlugin` composition
         // (tests) has one. `init_resource` never overwrites the seeded one.
         app.init_resource::<mib_stdlib::prelude::TimeOfDay>();
-        app.init_resource::<TbaParties>();
         app.init_resource::<crate::spec::TbaSpecRng>();
-        app.init_resource::<crate::mail::MailCompose>();
-        app.init_resource::<crate::boards::BoardCompose>();
         app.init_schedule(TbaRound);
         crate::dg::register(app);
+        // This module answers `attack`, `equip`, `skills` and the other genre
+        // verbs; without the declaration the router refuses them as belonging
+        // to no installed genre, and `help` hides them.
+        app.init_resource::<mib_stdlib::route::GenreCommands>();
+        crate::lockpick::register(app);
+        app.init_resource::<crate::body::RecoveryTicker>();
+        app.init_resource::<crate::conditions::ConditionsTicker>();
+        app.init_resource::<crate::player_cmds::SaveFlushRequested>();
+        app.init_resource::<ScoreContributors>();
+        app.world_mut()
+            .resource_mut::<ScoreContributors>()
+            .register(Box::new(crate::body::TbaScore));
+        app.add_systems(
+            Update,
+            (
+                crate::body::position_gate,
+                crate::body::handle_position_commands,
+            )
+                .chain()
+                .in_set(CommandSet::PreRoute)
+                .after(crate::dg::intake::DgIntake::CommandGate)
+                .before(crate::dg::intake::DgIntake::PreCommit),
+        );
+        app.add_systems(
+            Update,
+            crate::body::project_vitals
+                .in_set(GamePhase::Project)
+                .after(TbaGame::Equipment)
+                .before(emit_vitals_on_change),
+        );
 
         // Each component owner owns its schema (the classic-rpg idiom): the
         // player-scoped progression and vitals live in the same registry the
@@ -199,11 +271,11 @@ impl Plugin for TbaPlugin {
             registry.register::<TbaProgress>("TbaProgress", DocKind::Player);
             registry.register::<TbaCombatant>("TbaCombatant", DocKind::Player);
             registry.register::<TbaAlignment>("TbaAlignment", DocKind::Player);
-            registry.register::<TbaGold>("TbaGold", DocKind::Player);
-            registry.register::<crate::bank::TbaBank>("TbaBank", DocKind::Player);
             registry.register::<crate::practice::TbaPractice>("TbaPractice", DocKind::Player);
             registry.register::<TbaEquipmentSave>("TbaEquipment", DocKind::Player);
             registry.register::<crate::spells::TbaBuffs>("TbaBuffs", DocKind::Player);
+            // `AFF_POISON`, counted down in MUD hours by `conditions`.
+            registry.register::<crate::poison::TbaPoison>("TbaPoison", DocKind::Player);
             // Quest variables (`remote`/`global`) survive reconnect in the
             // player's character bundle.
             registry.register::<TbaTriggerVars>("TbaTriggerVars", DocKind::Player);
@@ -250,6 +322,20 @@ impl Plugin for TbaPlugin {
             Update,
             crate::visibility::intercept_who.in_set(CommandSet::PreRoute),
         );
+        app.add_systems(
+            Update,
+            crate::lockpick::mirror_lock_skill
+                .in_set(CommandSet::PreRoute)
+                .before(crate::dg::intake::DgIntake::CommandGate),
+        );
+        // A muted player's social is refused before a trigger or the social
+        // handler can show it to anyone.
+        app.add_systems(
+            Update,
+            crate::socials::refuse_muted_socials
+                .in_set(CommandSet::PreRoute)
+                .before(crate::dg::intake::DgIntake::CommandGate),
+        );
         // Castle guards that refuse a direction (`block_way`) run after the DG
         // pre-commit refusals, so a trigger still wins.
         app.add_systems(
@@ -258,28 +344,26 @@ impl Plugin for TbaPlugin {
                 .in_set(CommandSet::PreRoute)
                 .after(crate::dg::intake::DgIntake::PreCommit),
         );
-        // A mail compose body is consumed before the DG command gate so a
-        // body line is never offered to a trigger or the router.
         app.add_systems(
             Update,
-            (
-                crate::mail::compose_mail_input,
-                crate::boards::compose_board_input,
-                crate::practice::practice_cast_gate,
-            )
+            crate::verbs::take_pack_verbs
+                .in_set(CommandSet::PreRoute)
+                .after(crate::dg::intake::DgIntake::PreCommit)
+                .after(crate::spec::intercept_block_way),
+        );
+        // A practice line is consumed before the DG command gate so it is
+        // never offered to a trigger or the router.
+        app.add_systems(
+            Update,
+            crate::practice::practice_cast_gate
                 .in_set(CommandSet::PreRoute)
                 .before(crate::dg::intake::DgIntake::CommandGate),
-        );
-        app.add_systems(
-            Update,
-            crate::boards::intercept_board_look.in_set(CommandSet::PreRoute),
         );
         app.add_systems(
             Update,
             (
                 crate::mail::ensure_mailboxes,
                 crate::mail::seed_player_mail,
-                crate::mail::handle_mail_commands,
                 crate::bank::ensure_bank_account,
                 crate::practice::ensure_practice,
             )
@@ -303,15 +387,15 @@ impl Plugin for TbaPlugin {
             Update,
             (
                 crate::combat::player_combatant_system,
+                // Claims its line, so the ordinary shop handler never sees it.
+                crate::petshop::petshop_system,
                 crate::combat::handle_combat_commands,
                 crate::skills::handle_skill_commands,
                 crate::spells::handle_cast_command,
                 crate::shops::handle_shop_commands,
-                crate::boards::handle_board_commands,
                 crate::rent::handle_rent_commands,
                 crate::socials::handle_social_commands,
                 crate::clock::handle_time_command,
-                crate::party::handle_party_commands,
             )
                 .chain()
                 .in_set(TbaGame::Commands),
@@ -319,9 +403,9 @@ impl Plugin for TbaPlugin {
         app.add_systems(
             Update,
             (
-                crate::petshop::petshop_system,
                 crate::bank::handle_bank_commands,
                 crate::practice::handle_practice_commands,
+                crate::player_cmds::handle_player_commands,
             )
                 .chain()
                 .in_set(TbaGame::Extras),
@@ -352,9 +436,19 @@ impl Plugin for TbaPlugin {
         // `BridgeSet::Game` set.
         app.add_systems(
             Update,
-            crate::combat::apply_death_penalty
+            (
+                crate::combat::death::mark_defeated.after(TbaGame::Commands),
+                crate::combat::apply_death_penalty,
+            )
+                .chain()
                 .in_set(BridgeSet::Game)
                 .before(handle_player_death),
+        );
+        app.add_systems(
+            Update,
+            crate::combat::death::restore_the_risen
+                .in_set(BridgeSet::Game)
+                .after(handle_player_death),
         );
 
         // Gold pickups: a `tba_gold` pile a player carries becomes purse gold
@@ -374,19 +468,24 @@ impl Plugin for TbaPlugin {
         // linked carried items, rebuild the runtime worn map from the saved
         // `SaveId`s. Gated on `Without<TbaEquipment>` so it runs once per login
         // and never clobbers live equipment.
+        // Return a character's rented/cryo items once the login has made the
+        // player live, then rebuild the runtime worn map from the saved slots.
+        // `Added<Player>` makes the restore one-shot per session. The rent
+        // strip keeps `TbaEquipmentSave`, so a rented weapon comes back worn;
+        // chained in one set, because the item must exist before relinking.
         app.add_systems(
             Update,
-            crate::equipment::restore_equipment_from_save
+            (
+                crate::rent::restore_rented_items,
+                crate::equipment::restore_equipment_from_save,
+            )
+                .chain()
                 .in_set(BridgeSet::Game)
                 .after(attach_pending_holders),
         );
-        // Return a character's rented/cryo items once the login has made the
-        // player live. `Added<Player>` makes this one-shot per session.
         app.add_systems(
             Update,
-            crate::rent::restore_rented_items
-                .in_set(BridgeSet::Game)
-                .after(crate::equipment::restore_equipment_from_save),
+            crate::combat::restore_fighting_without_target.in_set(BridgeSet::Game),
         );
 
         // Combat rounds on their own clock, after this frame's commands have
@@ -399,6 +498,7 @@ impl Plugin for TbaPlugin {
                 crate::stealth::tick_true_sight,
                 crate::stealth::tick_invisible,
                 crate::combat::resolve_rounds,
+                crate::spec::fighting_spec_procs,
             )
                 .chain(),
         );
@@ -422,27 +522,31 @@ impl Plugin for TbaPlugin {
 
         // World simulation on the fixed tick: reset zones (spawn NPCs), attach
         // and age object timers, give each NPC its vitals, then run room-local
-        // aggro. Ordered after the stdlib spatial index so `RoomOccupants` is
-        // current, and before the save pipeline so a timer that changed this
-        // tick is persisted with the tick that changed it.
+        // aggro. The room `Occupants` relationship is always current (Bevy
+        // maintains it on every `Location` change), so there is no index pass
+        // to order against. Ordered before the save pipeline so a timer that
+        // changed this tick is persisted with the tick that changed it.
+        app.add_systems(
+            FixedUpdate,
+            crate::player_cmds::flush_requested_save.after(mib_stdlib::prelude::SaveSet),
+        );
         app.add_systems(
             FixedUpdate,
             (
                 crate::zones::zone_reset_system,
                 crate::items::attach_item_timers,
                 crate::items::tick_item_timers,
+                crate::conditions::hourly_conditions,
+                crate::body::recover,
                 crate::clock::apply_night_darkness,
                 crate::combat::npc_combatant_system,
                 crate::spec::attach_spec_procs,
                 crate::combat::auto_engage_system,
                 crate::combat::helper_system,
                 crate::combat::pursuit_system,
-                crate::party::follow_system,
-                crate::spec::spec_proc_system,
-                crate::party::cleanup_parties_on_logout,
+                crate::spec::spec_proc_pulse,
             )
                 .chain()
-                .after(maintain_room_occupants)
                 .before(SaveSet),
         );
     }
@@ -499,7 +603,6 @@ mod tests {
         assert!(registered.contains(&"TbaProgress"), "{registered:?}");
         assert!(registered.contains(&"TbaCombatant"), "{registered:?}");
         assert!(registered.contains(&"TbaAlignment"), "{registered:?}");
-        assert!(registered.contains(&"TbaGold"), "{registered:?}");
         assert!(registered.contains(&"TbaEquipment"), "{registered:?}");
         assert!(registered.contains(&"TbaBuffs"), "{registered:?}");
         assert!(registered.contains(&"TbaItemTimer"), "{registered:?}");
@@ -520,13 +623,9 @@ mod tests {
     }
 
     #[test]
-    fn tba_plugin_installs_the_party_resource() {
+    fn tba_plugin_installs_the_script_runtime() {
         let mut app = App::new();
         app.add_plugins(TbaPlugin);
-        assert!(
-            app.world().get_resource::<TbaParties>().is_some(),
-            "the party resource is installed by the plugin"
-        );
         assert!(
             app.world().get_resource::<crate::dg::DgVm>().is_some(),
             "the script runtime state is installed by the plugin"

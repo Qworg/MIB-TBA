@@ -35,7 +35,7 @@ pub mod wear;
 
 use bevy::ecs::message::MessageCursor;
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{CommandRate, Location, Player, RateVerdict, Session, SessionState};
+use mib_stdlib::prelude::{Location, Player, Session, SessionState};
 
 use super::DgIntake;
 use crate::combat::TbaCombatant;
@@ -66,6 +66,12 @@ enum Action {
     Drink(String),
     Sip(String),
     Quaff(String),
+    Fill(String),
+    Pour(String),
+    Use(String),
+    Recite(String),
+    Junk(String),
+    Donate(String),
 }
 
 /// Read what a command asks of the item intake, if anything.
@@ -91,8 +97,38 @@ fn parse(input: &PlayerInput) -> Option<Action> {
         "drink" => Some(Action::Drink(rest)),
         "sip" => Some(Action::Sip(rest)),
         "quaff" => Some(Action::Quaff(rest)),
+        "fill" => Some(Action::Fill(rest)),
+        "pour" => Some(Action::Pour(rest)),
+        "use" => Some(Action::Use(rest)),
+        "recite" => Some(Action::Recite(rest)),
+        "junk" => Some(Action::Junk(rest)),
+        "donate" => Some(Action::Donate(rest)),
+        "look" | "l" | "examine"
+            if rest
+                .split_once(char::is_whitespace)
+                .is_some_and(|(word, _)| word.eq_ignore_ascii_case("in")) =>
+        {
+            let (_, container) = one_word(&rest);
+            Some(Action::Gated(Gated::LookIn {
+                container: container.to_owned(),
+            }))
+        }
+        // The C's `put <item> <container>` has no "in".
+        "put" if parse_line(line).is_err() => {
+            let (item, into) = rest.rsplit_once(char::is_whitespace)?;
+            Some(Action::Gated(Gated::Put {
+                item: item.trim().to_owned(),
+                into: into.to_owned(),
+            }))
+        }
         _ => from_command(parse_line(line).ok()?),
     }
+}
+
+/// The first word of a line and the rest of it.
+fn one_word(line: &str) -> (&str, &str) {
+    line.split_once(char::is_whitespace)
+        .map_or((line, ""), |(word, rest)| (word, rest.trim()))
 }
 
 /// The engine's typed commands the intake cares about.
@@ -126,12 +162,9 @@ fn is_handled(world: &World, id: CommandId) -> bool {
 }
 
 fn mark_handled(world: &mut World, id: CommandId) {
-    if let Some(mut handled) = world.get_resource_mut::<HandledCommands>() {
-        handled.mark_handled(id);
-    }
     world
-        .get_resource_or_insert_with(crate::dg::intake::commands::DgClaimed::default)
-        .insert(id);
+        .get_resource_or_insert_with(HandledCommands::default)
+        .mark_handled(id);
 }
 
 /// Carry out an action that needs nothing from the engine.
@@ -148,6 +181,16 @@ fn run_own(host: &mut EcsHost<'_>, ch: Entity, action: &Action) {
         Action::Drink(args) => consume::do_drink(host, ch, args, false),
         Action::Sip(args) => consume::do_drink(host, ch, args, true),
         Action::Quaff(args) => consume::do_quaff(host, ch, args),
+        Action::Fill(args) => consume::do_fill(host, ch, args),
+        Action::Pour(args) => consume::do_pour(host, ch, args),
+        Action::Use(args) => consume::do_use(host, ch, args, false),
+        Action::Recite(args) => consume::do_use(host, ch, args, true),
+        Action::Junk(args) => {
+            crate::dg::mobcmd::drop_verb(host, ch, args, crate::dg::mobcmd::DropMode::Junk)
+        }
+        Action::Donate(args) => {
+            crate::dg::mobcmd::drop_verb(host, ch, args, crate::dg::mobcmd::DropMode::Donate)
+        }
         Action::Gated(_) => {}
     }
 }
@@ -183,38 +226,6 @@ fn position_refusal(world: &World, session: Entity) -> Option<&'static str> {
         Position::Stunned => "All you can do right now is think about the stars!",
         _ => "In your dreams, or what?",
     })
-}
-
-/// The router's per-session command rate cap (`route_commands`), consulted for
-/// the commands the intake carries out in the router's place: a command over
-/// the cap is dropped, with the one notice per interval. Without the config, the
-/// clock or the bucket there is no cap.
-fn within_rate(world: &mut World, session: Entity) -> bool {
-    let Some((rate, burst)) = world
-        .get_resource::<Config>()
-        .map(|config| (config.game.command_rate_per_sec, config.game.command_burst))
-    else {
-        return true;
-    };
-    let now = world
-        .get_resource::<Time<Fixed>>()
-        .map_or(0.0, |time| f64::from(time.elapsed_secs()));
-    let verdict = match world.get_mut::<CommandRate>(session) {
-        Some(mut budget) => budget.check(rate, burst, now),
-        None => RateVerdict::Allow,
-    };
-    match verdict {
-        RateVerdict::Allow => true,
-        RateVerdict::Drop => false,
-        RateVerdict::DropNotice => {
-            common::tell(
-                world,
-                session,
-                "You are sending commands too quickly. Slow down.",
-            );
-            false
-        }
-    }
 }
 
 /// How many times the stage looks again for commands written while it ran
@@ -283,8 +294,8 @@ fn carry_out(world: &mut World, session: Entity, room: Entity, action: &Action) 
 
 /// Run a player's command line now, as if typed, when it is one of the item
 /// verbs; the entry point for a script's `force` of a player. Returns whether
-/// the line was an item verb (and so was carried out). The command gate and the
-/// rate cap are not consulted.
+/// the line was an item verb (and so was carried out). The command gate is not
+/// consulted.
 pub fn interpret(world: &mut World, session: Entity, line: &str) -> bool {
     let Some(room) = playing_room(world, session) else {
         return false;
@@ -315,11 +326,6 @@ fn intake_command(world: &mut World, msg: &CommandReceived) {
         return;
     };
     let session = msg.session;
-    if !within_rate(world, session) {
-        // Dropped as the router drops it; nothing was carried out.
-        mark_handled(world, msg.id);
-        return;
-    }
     carry_out(world, session, room, &action);
     // Everything here was carried out, so neither the router nor the equipment
     // module may answer it again.

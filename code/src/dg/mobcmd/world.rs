@@ -14,18 +14,18 @@ use mib_core::prelude::*;
 use mib_protocol::prelude::ExitKey;
 use mib_stdlib::prelude::{
     CarriedBy, ContainedBy, Container, GroundItem, Item, ItemId, Location, Npc, NpcKey,
-    OnlinePlayers, Player, QuestEvent, Room, SaveId,
+    OnlinePlayers, Player, QuestEvent, Room, SaveId, Wallet,
 };
 
 use super::table;
 use crate::combat::{
-    GOLD_ITEM_ID, TbaAttackerMemory, TbaCombatant, TbaGold, TbaSneaking, npc_combatant_system,
+    GOLD_ITEM_ID, TbaAttackerMemory, TbaCombatant, TbaSneaking, npc_combatant_system,
 };
 use crate::content::{Position, TbaItemKind, WearSlot};
 use crate::dg::host::EcsHost;
 use crate::equipment::{TbaEquipment, TbaEquipmentSave};
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// The purse of an NPC, once a command has changed it. The pack keeps NPC gold
 /// only as prototype data (`TbaNpcStats::gold`), so an NPC that has never
@@ -164,8 +164,8 @@ pub fn gold(host: &EcsHost<'_>, ch: Uid) -> i64 {
     if host.world.get::<Player>(entity).is_some() {
         return host
             .world
-            .get::<TbaGold>(entity)
-            .map_or(0, |gold| i64::from(gold.0));
+            .get::<Wallet>(entity)
+            .map_or(0, |gold| i64::try_from(gold.gold).unwrap_or(i64::MAX));
     }
     if let Some(purse) = host.world.get::<TbaNpcPurse>(entity) {
         return i64::from(purse.gold);
@@ -190,10 +190,12 @@ pub fn set_gold(host: &mut EcsHost<'_>, ch: Uid, amount: i64) {
     let amount_u32 = u32::try_from(amount.max(0)).unwrap_or(u32::MAX);
     let amount_i32 = i32::try_from(amount.max(0)).unwrap_or(i32::MAX);
     if host.world.get::<Player>(entity).is_some() {
-        match host.world.get_mut::<TbaGold>(entity) {
-            Some(mut gold) => gold.0 = amount_u32,
+        match host.world.get_mut::<Wallet>(entity) {
+            Some(mut gold) => gold.gold = u64::from(amount_u32),
             None => {
-                host.world.entity_mut(entity).insert(TbaGold(amount_u32));
+                host.world
+                    .entity_mut(entity)
+                    .insert(Wallet::new(u64::from(amount_u32)));
             }
         }
     } else if host.world.get::<Npc>(entity).is_some() {
@@ -240,9 +242,10 @@ pub fn detach_item(host: &mut EcsHost<'_>, obj: Entity) {
         }
     }
     if let Some(container) = host.world.get::<ContainedBy>(obj).map(|inside| inside.0)
-        && let Some(mut contents) = host.world.get_mut::<Container>(container)
+        && host.world.get::<Container>(container).is_some()
     {
-        contents.contents.retain(|entry| *entry != obj);
+        // Dropping `ContainedBy` below updates the container's relationship
+        // target; there is no contents list to edit.
     }
     host.world
         .entity_mut(obj)
@@ -281,42 +284,22 @@ pub fn obj_to_obj(host: &mut EcsHost<'_>, obj: Entity, cont: Entity) {
         return;
     }
     detach_item(host, obj);
-    let (capacity, mut contents) = host
-        .world
-        .get::<Container>(cont)
-        .map(|container| (container.capacity, container.contents.clone()))
-        .unwrap_or((u32::MAX, Vec::new()));
-    if !contents.contains(&obj) {
-        contents.push(obj);
-    }
-    host.world
-        .entity_mut(cont)
-        .insert(Container { capacity, contents });
     host.world.entity_mut(obj).insert(ContainedBy(cont));
     host.stamp_order(obj);
 }
 
-/// What a container holds: the items that point at it with `ContainedBy`
-/// (what the host's `obj_contains` reads) and those its `Container` lists.
+/// What a container holds: the items that point at it with `ContainedBy`, in
+/// the engine's placement order.
 pub fn contents_of(host: &EcsHost<'_>, cont: Entity) -> Vec<Entity> {
     use dg_vm::WorldHost;
-    let mut found: Vec<Entity> = host
-        .uid(cont)
+    host.uid(cont)
         .map(|uid| {
             host.obj_contains(uid)
                 .into_iter()
                 .filter_map(|inside| host.entity(inside))
                 .collect()
         })
-        .unwrap_or_default();
-    if let Some(container) = host.world.get::<Container>(cont) {
-        for inside in &container.contents {
-            if !found.contains(inside) && host.world.get_entity(*inside).is_ok() {
-                found.push(*inside);
-            }
-        }
-    }
-    found
+        .unwrap_or_default()
 }
 
 /// `extract_obj(obj)`: the item and everything inside it leave the game.
@@ -374,6 +357,7 @@ pub fn create_money_in_room(host: &mut EcsHost<'_>, room: Entity, amount: i64) -
                 description: money_description(amount),
                 value: Some(amount),
                 tags: Vec::new(),
+                quantity: 1,
             },
             Location { room },
             GroundItem { spawned_at },
@@ -418,14 +402,34 @@ pub fn money_desc(amount: i64) -> &'static str {
 
 /// Tell the quest log a player now carries an item.
 pub fn emit_collected(host: &mut EcsHost<'_>, player: Entity, obj: Entity) {
-    if host.world.get::<Player>(player).is_none() {
+    quest_item(host.world, player, obj, |item, units| {
+        QuestEvent::Collected {
+            player,
+            item,
+            units,
+        }
+    });
+}
+
+/// Tell the quest log what became of an item in a player's hands, the way the
+/// engine's own `get`, `drop`, `put` and `give` do.
+pub fn quest_item(
+    world: &mut World,
+    player: Entity,
+    obj: Entity,
+    event: impl FnOnce(ItemId, u32) -> QuestEvent,
+) {
+    if world.get::<Player>(player).is_none() {
         return;
     }
-    let Some(item) = host.world.get::<Item>(obj).map(|item| item.def_id.clone()) else {
+    let Some((item, units)) = world
+        .get::<Item>(obj)
+        .map(|item| (item.def_id.clone(), item.quantity))
+    else {
         return;
     };
-    if let Some(mut events) = host.world.get_resource_mut::<Messages<QuestEvent>>() {
-        events.write(QuestEvent::Collected { player, item });
+    if let Some(mut events) = world.get_resource_mut::<Messages<QuestEvent>>() {
+        events.write(event(item, units));
     }
 }
 
@@ -558,7 +562,7 @@ pub fn sneaking(host: &EcsHost<'_>, ch: Uid) -> bool {
 /// The master `ch` follows, if any.
 pub fn master(host: &EcsHost<'_>, ch: Uid) -> Option<Uid> {
     let entity = host.entity(ch)?;
-    let leader = host.world.get::<TbaFollowing>(entity)?.leader;
+    let leader = host.world.get::<Following>(entity)?.leader;
     let uid = host.uid(leader)?;
     host.entity(uid).map(|_| uid)
 }
@@ -569,7 +573,7 @@ pub fn followers(host: &EcsHost<'_>, leader: Uid) -> Vec<Uid> {
         return Vec::new();
     };
     let mut found: Vec<Uid> = Vec::new();
-    let mut query = host.world.try_query::<(Entity, &TbaFollowing)>();
+    let mut query = host.world.try_query::<(Entity, &Following)>();
     if let Some(query) = query.as_mut() {
         for (follower, following) in query.iter(host.world) {
             if following.leader == entity

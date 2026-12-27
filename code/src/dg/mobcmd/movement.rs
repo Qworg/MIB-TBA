@@ -21,7 +21,7 @@ use super::door::{ExitView, exit_of};
 use super::world::{self, DIAGONAL_DIRS, DIR_COUNT, dir_name, room_of, to_char};
 use crate::content::{ItemAffectFlag, Position, TbaItemKind};
 use crate::dg::host::EcsHost;
-use crate::party::TbaFollowing;
+use mib_stdlib::prelude::Following;
 
 /// `LVL_IMMORT`, `LVL_GOD` and `CONFIG_TUNNEL_SIZE`.
 const LVL_IMMORT: i32 = 31;
@@ -217,7 +217,7 @@ pub fn perform_move(host: &mut EcsHost<'_>, ch: Uid, dir: usize) -> bool {
         // itself, so the system must not drag it a second time.
         if host.is_npc(follower) {
             if let (Some(entity), Some(room)) = (host.entity(follower), new_room)
-                && let Some(mut following) = host.world.get_mut::<TbaFollowing>(entity)
+                && let Some(mut following) = host.world.get_mut::<Following>(entity)
             {
                 following.last_room = room;
             }

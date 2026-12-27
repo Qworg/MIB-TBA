@@ -7,7 +7,7 @@
 //!
 //! 1. subtract 25% of the XP earned within the current level, floored at the
 //!    level threshold so a character never de-levels;
-//! 2. convert the player's [`TbaGold`] into a carried `tba_gold` item whose
+//! 2. convert the player's [`Wallet`] into a carried `tba_gold` item whose
 //!    [`Item::value`] is the amount, then zero the purse. The stdlib sweep then
 //!    moves that carried item into the corpse it creates.
 //!
@@ -16,14 +16,18 @@
 //! sanctuary respawn, and this module only owns the genre rules that must be in
 //! place before that pass runs.
 
+use bevy::ecs::message::MessageCursor;
 use mib_core::prelude::*;
-use mib_stdlib::prelude::{CarriedBy, Item, ItemId, Player, PlayerDefeated};
+use mib_stdlib::prelude::{
+    AwaitingRespawn, CarriedBy, Dead, Item, ItemId, Player, PlayerDefeated, Wallet,
+};
 
-use crate::content::TbaClassDef;
+use crate::content::{Position, TbaClassDef};
+use crate::equipment::{TbaEquipment, store_worn};
 use crate::module::TbaContent;
 
 use super::init::default_class;
-use super::model::{TbaGold, TbaProgress};
+use super::model::{TbaCombatant, TbaProgress};
 use super::progression::xp_threshold;
 
 /// Prototype id of the synthetic gold item (see `content/stdlib.items.yaml`).
@@ -36,15 +40,89 @@ pub const GOLD_ITEM_DESCRIPTION: &str =
 /// Death costs a quarter of the XP earned since the current level began.
 const XP_PENALTY_DIVISOR: u64 = 4;
 
+/// `BridgeSet::Game`, after every pack handler that can kill and before the
+/// death penalty: give each defeated player the engine's [`AwaitingRespawn`],
+/// without which `handle_player_death` ignores the defeat.
+///
+/// A player lying dead whom nobody reported (a save from before the marker
+/// existed) is reported here, so no one stays dead for good.
+pub fn mark_defeated(world: &mut World, mut cursor: Local<MessageCursor<PlayerDefeated>>) {
+    let reported: Vec<Entity> = match world.get_resource::<Messages<PlayerDefeated>>() {
+        Some(messages) => cursor.read(messages).map(|event| event.player).collect(),
+        None => return,
+    };
+    let lying: Vec<Entity> = world
+        .query_filtered::<(Entity, &TbaCombatant), (
+            With<Player>,
+            Without<Dead>,
+            Without<AwaitingRespawn>,
+        )>()
+        .iter(world)
+        .filter(|(_, body)| !body.is_alive())
+        .map(|(player, _)| player)
+        .collect();
+    for player in &lying {
+        if !reported.contains(player) {
+            world.write_message(PlayerDefeated { player: *player });
+        }
+    }
+    for player in reported.into_iter().chain(lying) {
+        if world.get::<Dead>(player).is_none()
+            && let Ok(mut entity) = world.get_entity_mut(player)
+        {
+            entity.insert(AwaitingRespawn);
+        }
+    }
+    // Our own reports are not news next frame.
+    if let Some(messages) = world.get_resource::<Messages<PlayerDefeated>>() {
+        cursor.clear(messages);
+    }
+}
+
+/// `BridgeSet::Game`, after `handle_player_death`: take off what went into the
+/// corpse, and once the engine has returned a player to life (its [`Dead`] is
+/// gone), put the body on its feet with full hit points.
+pub fn restore_the_risen(world: &mut World) {
+    let waiting: Vec<(Entity, bool)> = world
+        .query_filtered::<(Entity, Has<Dead>), Or<(With<AwaitingRespawn>, With<Dead>)>>()
+        .iter(world)
+        .collect();
+    for (player, dead) in waiting {
+        if let Some(worn) = world.get::<TbaEquipment>(player) {
+            let mut kept = worn.slots.clone();
+            kept.retain(|_, item| {
+                world
+                    .get::<CarriedBy>(*item)
+                    .is_some_and(|holder| holder.0 == player)
+            });
+            if kept.len() != worn.slots.len() {
+                store_worn(world, player, kept);
+            }
+        }
+        if dead {
+            // Also for a player who logged in dead: the marker is what tells a
+            // return to life from a body nobody has reported.
+            world.entity_mut(player).insert(AwaitingRespawn);
+            continue;
+        }
+        world.entity_mut(player).remove::<AwaitingRespawn>();
+        if let Some(mut body) = world.get_mut::<TbaCombatant>(player) {
+            body.hp = body.max_hp;
+            body.position = Position::Standing;
+            body.target = None;
+        }
+    }
+}
+
 /// Apply Circle's death penalty to every defeated player this frame.
 ///
-/// A player without a [`TbaProgress`]/[`TbaGold`] pair is skipped, and an
+/// A player without a [`TbaProgress`]/[`Wallet`] pair is skipped, and an
 /// unknown class falls back to [`default_class`] (the real Warrior table) so a
 /// content gap cannot swallow the penalty.
 pub fn apply_death_penalty(
     mut defeated: MessageReader<PlayerDefeated>,
     content: Option<Res<TbaContent>>,
-    mut players: Query<(&mut TbaProgress, &mut TbaGold)>,
+    mut players: Query<(&mut TbaProgress, &mut Wallet)>,
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -70,19 +148,20 @@ pub fn apply_death_penalty(
             });
         }
 
-        let amount = gold.0;
+        let amount = gold.gold;
         if amount > 0 {
             // Zero the purse first, then spawn the pile carried by the player.
             // `handle_player_death`, which runs after this system, sweeps every
             // carried item into the corpse it creates.
-            gold.0 = 0;
+            gold.gold = 0;
             commands.spawn((
                 Item {
                     def_id: ItemId::from(GOLD_ITEM_ID),
                     name: GOLD_ITEM_NAME.to_owned(),
                     description: GOLD_ITEM_DESCRIPTION.to_owned(),
-                    value: Some(amount),
+                    value: Some(u32::try_from(amount).unwrap_or(u32::MAX)),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(event.player),
             ));
@@ -98,7 +177,7 @@ pub fn apply_death_penalty(
 }
 
 /// `BridgeSet::Game`: fold every `tba_gold` pile a player carries into
-/// [`TbaGold`] and despawn the pile.
+/// [`Wallet`] and despawn the pile.
 ///
 /// A gold pile is a real item (the death penalty spawns one, and content can
 /// hand one out); picking it up with `get` puts it in the player's inventory.
@@ -114,7 +193,7 @@ pub fn apply_death_penalty(
 /// container walk on every frame. An NPC-carried pile is left untouched.
 pub fn credit_gold_pickups(
     items: Query<(Entity, &Item, &CarriedBy)>,
-    mut players: Query<&mut TbaGold, With<Player>>,
+    mut players: Query<&mut Wallet, With<Player>>,
     mut commands: Commands,
 ) {
     for (entity, item, carried) in &items {
@@ -125,7 +204,7 @@ pub fn credit_gold_pickups(
             // An NPC (or a container) holds it — no purse to credit.
             continue;
         };
-        gold.0 = gold.0.saturating_add(item.value.unwrap_or(0));
+        gold.gold = gold.gold.saturating_add(u64::from(item.value.unwrap_or(0)));
         commands.entity(entity).despawn();
     }
 }
@@ -255,7 +334,7 @@ mod tests {
                     level: 1,
                     xp: 0,
                 },
-                TbaGold(37),
+                Wallet::new(37),
             ))
             .id();
 
@@ -263,7 +342,7 @@ mod tests {
         run(&mut app);
 
         assert_eq!(
-            app.world().get::<TbaGold>(player).unwrap().0,
+            app.world().get::<Wallet>(player).unwrap().gold,
             0,
             "purse emptied"
         );
@@ -295,7 +374,7 @@ mod tests {
                     level: 1,
                     xp: 0,
                 },
-                TbaGold(0),
+                Wallet::new(0),
             ))
             .id();
 
@@ -326,7 +405,7 @@ mod tests {
                     account_id: 1,
                     name: name.to_owned(),
                 },
-                TbaGold(gold),
+                Wallet::new(u64::from(gold)),
             ))
             .id()
     }
@@ -340,6 +419,7 @@ mod tests {
                     description: GOLD_ITEM_DESCRIPTION.to_owned(),
                     value: Some(amount),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(holder),
             ))
@@ -354,7 +434,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 42);
+        assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 42);
         assert!(
             app.world().get_entity(pile).is_err(),
             "the pile is consumed"
@@ -370,7 +450,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 42);
+        assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 42);
         assert_eq!(
             app.world_mut()
                 .query::<&Item>()
@@ -392,7 +472,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 0);
+        assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 0);
         assert!(
             app.world().get_entity(pile).is_ok(),
             "an NPC-carried pile is left for the NPC"
@@ -412,6 +492,7 @@ mod tests {
                     description: String::new(),
                     value: Some(50),
                     tags: Vec::new(),
+                    quantity: 1,
                 },
                 CarriedBy(player),
             ))
@@ -419,7 +500,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.world().get::<TbaGold>(player).unwrap().0, 0);
+        assert_eq!(app.world().get::<Wallet>(player).unwrap().gold, 0);
         assert!(app.world().get_entity(sword).is_ok());
     }
 }

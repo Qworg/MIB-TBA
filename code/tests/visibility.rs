@@ -36,6 +36,7 @@ fn test_room(key: &str, name: &str) -> Room {
         description: FormattedText::plain("A quiet test room."),
         num: 0,
         area: "test".into(),
+        region: None,
         coord: (0, 0, 0),
         tags: BTreeSet::new(),
         media: Vec::new(),
@@ -47,6 +48,7 @@ fn test_room(key: &str, name: &str) -> Room {
         ambient_stamp: None,
         ambient_phases: Default::default(),
         ambient_weather: Default::default(),
+        ambient_world_flags: Default::default(),
         time: None,
         weather_state: None,
     }
@@ -97,9 +99,9 @@ fn engine_route(
     mut reader: MessageReader<CommandReceived>,
     handled: Res<HandledCommands>,
     mut routed: ResMut<Routed>,
-    players: Query<(Entity, &Player, &Location)>,
-    who_players: Query<(&Player, &Location)>,
+    players: Query<(Entity, &Player, &Location, Has<Dead>)>,
     rooms: Query<(&Room, &Exits)>,
+    states: Query<&RoomState>,
     npcs: Query<(Entity, &Npc, &Location)>,
     concealment: Query<&Concealment>,
     perception: Query<&Perception>,
@@ -128,6 +130,7 @@ fn engine_route(
                     target,
                     &players,
                     &rooms,
+                    &states,
                     &npcs,
                     &concealment,
                     &perception,
@@ -140,7 +143,7 @@ fn engine_route(
             }
             Command::Who => {
                 routed.0 += 1;
-                handle_who(msg.session, &who_players, &mut output);
+                handle_who(msg.session, &players, &mut output);
             }
             _ => {}
         }
@@ -173,6 +176,7 @@ fn spawn_player(app: &mut App, room: Entity, name: &str, gmcp: bool) -> Entity {
                     gmcp_like: gmcp,
                     streaming: false,
                     mxp: false,
+                    scene: false,
                 },
                 egress,
             },
@@ -348,8 +352,9 @@ fn concealed_player_absent_from_anothers_scene() {
         view.occupants
     );
     assert!(
-        view.occupants.contains(&"Alice".to_string()),
-        "self is kept"
+        !view.occupants.contains(&"Alice".to_string()),
+        "the room's occupant list names the people with you, not you: {:?}",
+        view.occupants
     );
 }
 
@@ -618,7 +623,6 @@ fn tba_plugin_registers_the_who_interceptor() {
     let mut app = App::new();
     app.add_plugins(TbaPlugin);
     app.init_resource::<CommandSequence>();
-    app.init_resource::<RoomOccupants>();
     app.init_resource::<VisibilityPolicy>();
     let room = app
         .world_mut()

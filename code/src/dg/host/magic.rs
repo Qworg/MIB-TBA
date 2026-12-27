@@ -52,7 +52,7 @@ use mib_stdlib::prelude::Npc;
 use super::EcsHost;
 use super::chars::chardata::{DgAffect, TbaDgAffects};
 use super::chars::{ROUND_PULSES, affect_location, class_key};
-use crate::combat::{TbaCombatant, TbaHidden, TbaSneaking};
+use crate::combat::{TbaCombatant, TbaHidden, TbaSneaking, narrate};
 use crate::content::{AffectDef, Position, SpellKind, SpellTarget};
 use crate::dg::script::DgDead;
 use crate::items::MUD_HOUR_SECONDS;
@@ -76,7 +76,8 @@ const MAG_AFFECTS: u32 = 1 << 1;
 const MAG_UNAFFECTS: u32 = 1 << 2;
 const MAG_POINTS: u32 = 1 << 3;
 const MAG_ALTER_OBJS: u32 = 1 << 4;
-const MAG_AREAS: u32 = 1 << 7;
+pub(crate) const MAG_AREAS: u32 = 1 << 7;
+pub(crate) const MAG_MASSES: u32 = 1 << 6;
 const MAG_SUMMONS: u32 = 1 << 8;
 const MAG_CREATIONS: u32 = 1 << 9;
 const MAG_MANUAL: u32 = 1 << 10;
@@ -798,7 +799,7 @@ impl MagicHost for EcsHost<'_> {
                 "the pack has no spell that alters an object",
             );
         }
-        let sight = matches!(info.id, "detect_invis" | "sense_life");
+        let sight = matches!(info.id, "detect_invis" | "sense_life" | "detect_poison");
         if kind == SpellKind::Utility || (kind == SpellKind::Detect && !sight) {
             self.unsupported(
                 "magic_spell_inert",
@@ -834,6 +835,8 @@ impl MagicHost for EcsHost<'_> {
                 if let Some(dead) = self.uid(entity) {
                     dg_vm::dispatch::death_mtrigger(self, dead, Some(caster));
                 }
+                narrate::died(self, entity, true);
+                narrate::leave_corpse(self.world, entity);
                 self.world.entity_mut(entity).insert(DgDead);
             }
             if let Some(affect) = &affects

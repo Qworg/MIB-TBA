@@ -1,9 +1,9 @@
 //! TBA combat + aggro integration tests (TBA-E05 / E08 / E31).
 //!
 //! These drive the real systems against a small ECS app rather than the full
-//! pack boot: `StdlibPlugin`'s spatial index is exercised through
-//! `maintain_room_occupants`, while the TBA systems are wired exactly as
-//! [`TbaPlugin`] wires them. The required semantics are: player init, aggro
+//! pack boot: the room's `Occupants` relationship is exercised directly (Bevy
+//! maintains it from every `Location`), while the TBA systems are wired exactly
+//! as [`TbaPlugin`] wires them. The required semantics are: player init, aggro
 //! gating (alignment + memory), helper, the `attack`/`flee` commands, round
 //! damage/defeat, and Sentinel pursuit.
 //!
@@ -136,7 +136,6 @@ fn test_app(content: TbaContent) -> App {
     let mut app = App::new();
     app.insert_resource(content);
     app.insert_resource(TbaRng::from_seed(0xC0FFEE));
-    app.init_resource::<RoomOccupants>();
     app.init_resource::<VisibilityPolicy>();
     app.insert_resource(Time::<Fixed>::from_hz(10.0));
     app.add_message::<OutputEvent>();
@@ -158,7 +157,6 @@ fn test_app(content: TbaContent) -> App {
     app.add_systems(
         FixedUpdate,
         (
-            maintain_room_occupants,
             npc_combatant_system,
             auto_engage_system,
             helper_system,
@@ -302,10 +300,10 @@ fn character_created_inserts_progress_vitals_and_alignment() {
     assert_eq!(progress.level, 1);
     let vitals = app.world().get::<TbaCombatant>(session).expect("vitals");
     assert!(vitals.is_alive());
-    assert_eq!(vitals.max_mana, 3, "1d4 average at level 1 rounds to 3");
+    assert_eq!(vitals.max_mana, 100, "`do_start` gives every class 100");
     assert_eq!(app.world().get::<TbaAlignment>(session).unwrap().0, 0);
     assert_eq!(
-        app.world().get::<TbaGold>(session).unwrap().0,
+        app.world().get::<Wallet>(session).unwrap().gold,
         0,
         "a fresh character starts with an empty purse"
     );
@@ -787,7 +785,7 @@ fn killing_an_npc_awards_experience_gold_and_levels() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
 
     kill_goblin(&mut app, player, room);
 
@@ -795,7 +793,7 @@ fn killing_an_npc_awards_experience_gold_and_levels() {
     assert_eq!(progress.xp, 100, "the prototype's experience is granted");
     assert_eq!(progress.level, 2, "100 XP is the level-2 threshold");
     assert_eq!(
-        app.world().get::<TbaGold>(player).unwrap().0,
+        app.world().get::<Wallet>(player).unwrap().gold,
         7,
         "the prototype's gold is granted"
     );
@@ -808,7 +806,7 @@ fn experience_can_be_regained_after_death_without_deleveling() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
 
     // Two kills: level 2 at 100 XP, then 200 XP (still level 2).
     kill_goblin(&mut app, player, room);
@@ -849,7 +847,7 @@ fn killing_a_good_mob_moves_the_killer_evil() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
 
     kill_goblin(&mut app, player, room);
 
@@ -867,7 +865,7 @@ fn killing_an_evil_mob_moves_the_killer_good() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
 
     kill_goblin(&mut app, player, room);
 
@@ -881,7 +879,7 @@ fn killing_a_neutral_mob_leaves_a_neutral_killer_unchanged() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
 
     kill_goblin(&mut app, player, room);
 
@@ -903,7 +901,7 @@ fn the_updated_alignment_is_what_aggro_reads() {
     let player = spawn_player(app.world_mut(), room, 0);
     app.world_mut()
         .entity_mut(player)
-        .insert((TbaProgress::new(SmolStr::new("warrior")), TbaGold(0)));
+        .insert((TbaProgress::new(SmolStr::new("warrior")), Wallet::new(0)));
     let demon = spawn_npc(app.world_mut(), room, "demon");
 
     // Neutral at first: the evil-hater ignores the hero.

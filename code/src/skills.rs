@@ -37,16 +37,14 @@
 //! and the lock yields when `percent <= skill_lvl`; the success branch is
 //! `do_doorcmd`/`SCMD_PICK` (`act.movement.c:560-565`).
 //!
-//! MIB's stdlib owns the bare `pick` command
-//! ([`mib_stdlib::doors::handle_pick`], a W4.3 stub) and the fixed router
-//! handles it before the pack-verb registry, so the pack cannot override it.
-//! This module therefore adds **`pick_lock <direction>`**, gated on the thief's
+//! MIB's stdlib owns the bare `pick` command and asks the pack's
+//! [`crate::lockpick::CirclePickRule`] whether an attempt succeeds. This module
+//! also keeps **`pick_lock <direction>`**, gated on the thief's
 //! `granted_skills`/`skill_levels` like the other abilities. It resolves the
 //! direction to the room's authored door, requires the door pickable and
 //! locked, and on success mutates the runtime [`RoomState`] exactly like the
-//! zone engine's `D` reset ([`crate::zones::set_door_state`]); the pack owns
-//! that mutation. MIB models no practice system, so the roll uses
-//! [`SKILL_LEARNED`] (100) as Circle's skill level and omits the DEX bonus.
+//! zone engine's `D` reset ([`crate::zones::set_door_state`]). Neither models
+//! the DEX bonus.
 //!
 //! ## Effects
 //!
@@ -82,8 +80,8 @@ use bevy::ecs::system::SystemParam;
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    DoorState, Doors, Location, Npc, NpcId, NpcKey, Player, PlayerDefeated, Room, RoomOccupants,
-    RoomState, RoomTag, Session, SessionState,
+    DoorState, Doors, Following, Location, Npc, NpcId, NpcKey, Occupants, Player, PlayerDefeated,
+    Room, RoomState, RoomTag, Session, SessionState, occupants_of,
 };
 
 use crate::combat::commands::{
@@ -95,9 +93,8 @@ use crate::combat::{
     combat_dice,
 };
 use crate::content::{NpcBehaviour, Position, TbaClassDef, TbaItemKind};
-use crate::dg::intake::commands::{DgClaimed, is_claimed};
+use crate::dg::intake::commands::is_claimed;
 use crate::module::TbaContent;
-use crate::party::TbaFollowing;
 use crate::practice::TbaPractice;
 
 /// Circle's refusal for `backstab`/`rescue`/`sneak`/`hide` (`do_*`).
@@ -221,15 +218,14 @@ pub fn skill_min_level(content: &TbaContent, class: &str, skill: &str) -> u32 {
 }
 
 /// Circle's `GET_SKILL` percentage roll (`rand_number(1, 101) > prob` is a
-/// failure; 101% is always a failure). MIB has no `practice` system, so a
-/// granted skill is treated as fully learned ([`SKILL_LEARNED`]).
+/// failure; 101% is always a failure).
 pub fn skill_succeeds(rng: &mut TbaRng, probability: i32) -> bool {
     rng.range(1, 101) <= probability
 }
 
-/// A granted skill's proficiency: fully learned. (Circle would start at 0 and
-/// raise it with practice sessions; MIB models none, so a skill the class
-/// learns is usable.)
+/// The proficiency of a character with no practice record (a scripted NPC, a
+/// bare test fixture): fully learned. Players practise theirs
+/// ([`crate::practice`]).
 pub const SKILL_LEARNED: i32 = 100;
 
 /// Is `skill` in a class's `granted_skills`?
@@ -244,6 +240,7 @@ fn knows_class_skill(class: &TbaClassDef, skill: &str) -> bool {
 pub(crate) fn skill_gate(
     content: &TbaContent,
     progress: &TbaProgress,
+    practice: Option<&TbaPractice>,
     skill: &str,
     unknown_message: &str,
 ) -> Option<String> {
@@ -253,7 +250,10 @@ pub(crate) fn skill_gate(
     if !knows_class_skill(class, skill) {
         return Some(unknown_message.to_owned());
     }
-    if progress.level < skill_min_level(content, &progress.class, skill) {
+    // `GET_SKILL` is all the C asks: what `do_start` taught a thief works below
+    // the level that lets them practice it.
+    let taught = practice.is_some_and(|practice| practice.percent(skill) > 0);
+    if !taught && progress.level < skill_min_level(content, &progress.class, skill) {
         return Some(MSG_LEVEL.to_owned());
     }
     None
@@ -293,8 +293,21 @@ fn resolve_combat_target(
     current_target.filter(|target| entity_room(*target, players, npcs) == Some(room))
 }
 
+/// Why nobody may be violent to `victim`, if they may not.
+fn protected(
+    victim: Entity,
+    queries: &SkillQueries<'_, '_>,
+    content: &TbaContent,
+) -> Option<&'static str> {
+    if queries.players.contains(victim) {
+        return Some(MSG_NO_PK);
+    }
+    npc_behaviour_contains(victim, NpcBehaviour::NoKill, content, &queries.keys)
+        .then_some(MSG_PROTECTED)
+}
+
 /// Does an NPC carry `flag` in its `tba.npc_stats` behaviour list?
-fn npc_behaviour_contains(
+pub(crate) fn npc_behaviour_contains(
     entity: Entity,
     flag: NpcBehaviour,
     content: &TbaContent,
@@ -306,8 +319,16 @@ fn npc_behaviour_contains(
         .is_some_and(|stats| stats.behaviour.contains(&flag))
 }
 
+/// The refusal for violence in a `ROOM_PEACEFUL` room (`damage`, `fight.c`).
+pub(crate) const MSG_PEACEFUL: &str = "This room just has such a peaceful, easy feeling...";
+/// The refusal for violence against a `MOB_NOKILL` mob.
+pub(crate) const MSG_PROTECTED: &str = "This mob is protected.";
+/// The refusal for violence against another player: tbaMUD ships with
+/// `pk_setting = 0`, and the engine has no player-versus-player rules.
+pub(crate) const MSG_NO_PK: &str = "You can't attack other players here.";
+
 /// Is the actor's room `ROOM_PEACEFUL` (`tbamud/src/structs.h`, `RoomTag::Peaceful`)?
-fn room_is_peaceful(room: Entity, rooms: &Query<(&Room, &RoomState)>) -> bool {
+pub(crate) fn room_is_peaceful(room: Entity, rooms: &Query<(&Room, &RoomState)>) -> bool {
     rooms
         .get(room)
         .map(|(room, state)| room.effective_flags(state).contains(&RoomTag::Peaceful))
@@ -416,13 +437,14 @@ pub struct SkillQueries<'w, 's> {
     pub progress: Query<'w, 's, &'static TbaProgress>,
     pub hidden: StealthView<'w, 's>,
     pub doors: Query<'w, 's, &'static Doors>,
-    pub following: Query<'w, 's, &'static TbaFollowing>,
+    pub following: Query<'w, 's, &'static Following>,
     pub keys: Query<'w, 's, &'static NpcKey>,
-    pub occupants: Res<'w, RoomOccupants>,
+    pub occupants: Query<'w, 's, &'static Occupants>,
     pub rooms: Query<'w, 's, (&'static Room, &'static RoomState)>,
     pub wielded: Query<'w, 's, &'static WieldedWeapon>,
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
     pub practice: Query<'w, 's, &'static TbaPractice>,
+    pub accounts: Option<Res<'w, mib_stdlib::prelude::Accounts>>,
 }
 
 /// A skill's `GET_SKILL`; a character with no practice record keeps the old
@@ -435,7 +457,7 @@ fn percent_for(practice: Option<&TbaPractice>, skill: &str) -> i32 {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn handle_skill_commands(
     mut reader: MessageReader<CommandReceived>,
-    claimed: Option<Res<DgClaimed>>,
+    claimed: Option<Res<HandledCommands>>,
     mut combatants: Query<&mut TbaCombatant>,
     mut memories: Query<&mut TbaAttackerMemory>,
     queries: SkillQueries,
@@ -478,7 +500,13 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_LONG);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "backstab", MSG_UNKNOWN_LONG) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "backstab",
+                    MSG_UNKNOWN_LONG,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -494,6 +522,10 @@ pub fn handle_skill_commands(
                 };
                 if victim == session {
                     deny(&mut output, session, "How can you sneak up on yourself?");
+                    continue;
+                }
+                if let Some(message) = protected(victim, &queries, content) {
+                    deny(&mut output, session, message);
                     continue;
                 }
                 let Ok(actor) = combatants.get_mut(session) else {
@@ -544,11 +576,7 @@ pub fn handle_skill_commands(
                 if entity_room(session, &queries.players, &queries.npcs)
                     .is_some_and(|room| room_is_peaceful(room, &queries.rooms))
                 {
-                    deny(
-                        &mut output,
-                        session,
-                        "This room just has such a peaceful, easy feeling...",
-                    );
+                    deny(&mut output, session, MSG_PEACEFUL);
                     continue;
                 }
 
@@ -630,11 +658,29 @@ pub fn handle_skill_commands(
             // kick
             // ---------------------------------------------------------------
             SkillCommand::Kick { target } => {
+                if crate::verbs::is_staff_kick(
+                    queries.accounts.as_deref(),
+                    queries
+                        .players
+                        .get(session)
+                        .ok()
+                        .map(|(_, player, _)| player),
+                    &target,
+                    queries.players.iter().map(|(_, player, _)| player),
+                ) {
+                    continue;
+                }
                 let Some(progress) = queries.progress.get(session).ok() else {
                     deny(&mut output, session, MSG_UNKNOWN_SHORT);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "kick", MSG_UNKNOWN_SHORT) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "kick",
+                    MSG_UNKNOWN_SHORT,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -655,6 +701,10 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, "Aren't we funny today...");
                     continue;
                 }
+                if let Some(message) = protected(victim, &queries, content) {
+                    deny(&mut output, session, message);
+                    continue;
+                }
                 let Ok(mut actor) = combatants.get_mut(session) else {
                     deny(&mut output, session, "You have no combat state.");
                     continue;
@@ -670,11 +720,7 @@ pub fn handle_skill_commands(
                 if entity_room(session, &queries.players, &queries.npcs)
                     .is_some_and(|room| room_is_peaceful(room, &queries.rooms))
                 {
-                    deny(
-                        &mut output,
-                        session,
-                        "This room just has such a peaceful, easy feeling...",
-                    );
+                    deny(&mut output, session, MSG_PEACEFUL);
                     continue;
                 }
                 let level = progress.level;
@@ -739,18 +785,20 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_SHORT);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "bash", MSG_UNKNOWN_SHORT) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "bash",
+                    MSG_UNKNOWN_SHORT,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
                 if entity_room(session, &queries.players, &queries.npcs)
                     .is_some_and(|room| room_is_peaceful(room, &queries.rooms))
                 {
-                    deny(
-                        &mut output,
-                        session,
-                        "This room just has such a peaceful, easy feeling...",
-                    );
+                    deny(&mut output, session, MSG_PEACEFUL);
                     continue;
                 }
                 if queries.wielded.get(session).is_err() {
@@ -778,8 +826,8 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, "Aren't we funny today...");
                     continue;
                 }
-                if npc_behaviour_contains(victim, NpcBehaviour::NoKill, content, &queries.keys) {
-                    deny(&mut output, session, "This mob is protected.");
+                if let Some(message) = protected(victim, &queries, content) {
+                    deny(&mut output, session, message);
                     continue;
                 }
                 let Ok(mut actor) = combatants.get_mut(session) else {
@@ -859,7 +907,13 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_LONG);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "rescue", MSG_UNKNOWN_LONG) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "rescue",
+                    MSG_UNKNOWN_LONG,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -889,19 +943,18 @@ pub fn handle_skill_commands(
                     continue;
                 };
                 // Whoever in the room is fighting the ally.
-                let attacker = queries
-                    .occupants
-                    .occupants(room)
-                    .iter()
-                    .copied()
-                    .find(|&other| {
-                        other != ally
-                            && combatants
-                                .get_mut(other)
-                                .ok()
-                                .and_then(|c| c.target)
-                                .is_some_and(|target| target == ally)
-                    });
+                let attacker =
+                    occupants_of(&queries.occupants, room)
+                        .iter()
+                        .copied()
+                        .find(|&other| {
+                            other != ally
+                                && combatants
+                                    .get_mut(other)
+                                    .ok()
+                                    .and_then(|c| c.target)
+                                    .is_some_and(|target| target == ally)
+                        });
                 let Some(attacker) = attacker else {
                     deny(
                         &mut output,
@@ -1000,9 +1053,7 @@ pub fn handle_skill_commands(
                     .and_then(|c| c.target)
                     .or_else(|| {
                         entity_room(session, &queries.players, &queries.npcs).and_then(|room| {
-                            queries
-                                .occupants
-                                .occupants(room)
+                            occupants_of(&queries.occupants, room)
                                 .iter()
                                 .copied()
                                 .find(|&other| {
@@ -1092,7 +1143,13 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_LONG);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "sneak", MSG_UNKNOWN_LONG) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "sneak",
+                    MSG_UNKNOWN_LONG,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -1118,7 +1175,13 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_LONG);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "hide", MSG_UNKNOWN_LONG) {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "hide",
+                    MSG_UNKNOWN_LONG,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -1141,8 +1204,13 @@ pub fn handle_skill_commands(
                     deny(&mut output, session, MSG_UNKNOWN_LONG);
                     continue;
                 };
-                if let Some(message) = skill_gate(content, progress, "pick_lock", MSG_UNKNOWN_LONG)
-                {
+                if let Some(message) = skill_gate(
+                    content,
+                    progress,
+                    queries.practice.get(session).ok(),
+                    "pick_lock",
+                    MSG_UNKNOWN_LONG,
+                ) {
                     deny(&mut output, session, message);
                     continue;
                 }
@@ -1384,21 +1452,21 @@ mod tests {
             &[("kick", 1), ("rescue", 3), ("bash", 12)],
         );
         let level_one = TbaProgress::new("warrior");
-        assert!(skill_gate(&content, &level_one, "kick", MSG_UNKNOWN_SHORT).is_none());
+        assert!(skill_gate(&content, &level_one, None, "kick", MSG_UNKNOWN_SHORT).is_none());
         assert_eq!(
-            skill_gate(&content, &level_one, "bash", MSG_UNKNOWN_SHORT).as_deref(),
+            skill_gate(&content, &level_one, None, "bash", MSG_UNKNOWN_SHORT).as_deref(),
             Some(MSG_LEVEL)
         );
         assert_eq!(
-            skill_gate(&content, &level_one, "hide", MSG_UNKNOWN_LONG).as_deref(),
+            skill_gate(&content, &level_one, None, "hide", MSG_UNKNOWN_LONG).as_deref(),
             Some(MSG_UNKNOWN_LONG),
             "a warrior does not know hide"
         );
         let mut level_twelve = TbaProgress::new("warrior");
         level_twelve.level = 12;
-        assert!(skill_gate(&content, &level_twelve, "bash", MSG_UNKNOWN_SHORT).is_none());
+        assert!(skill_gate(&content, &level_twelve, None, "bash", MSG_UNKNOWN_SHORT).is_none());
         assert_eq!(
-            skill_gate(&content, &level_twelve, "backstab", MSG_UNKNOWN_LONG).as_deref(),
+            skill_gate(&content, &level_twelve, None, "backstab", MSG_UNKNOWN_LONG).as_deref(),
             Some(MSG_UNKNOWN_LONG)
         );
     }
