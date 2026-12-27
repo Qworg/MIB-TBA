@@ -133,6 +133,7 @@ pub fn starting_practice(class: &str, wisdom: i32) -> TbaPractice {
             ("hide", 5),
             ("backstab", 10),
             ("pick_lock", 10),
+            ("track", 10),
         ] {
             practice.set_percent(skill, percent);
         }

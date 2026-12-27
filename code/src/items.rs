@@ -38,6 +38,8 @@ use mib_stdlib::prelude::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::content::TbaItemDef;
+use crate::dg::host::DgObjOverride;
 use crate::dg::script::{DgScript, DgScriptInit};
 use crate::module::TbaContent;
 
@@ -233,6 +235,114 @@ pub fn part_of_the_world(world: &mut World, entity: Entity) {
     if let Some(mut ground) = world.get_mut::<GroundItem>(entity) {
         ground.spawned_at = f32::INFINITY;
     }
+}
+
+/// The prototype definition of an item entity.
+pub fn item_def(world: &World, item: Entity) -> Option<&TbaItemDef> {
+    let def_id = world.get::<Item>(item)?.def_id.clone();
+    world.get_resource::<TbaContent>()?.items.get(&def_id)
+}
+
+/// The item's live `value[0..4]`: the prototype's values overlaid by any
+/// per-instance [`DgObjOverride`]. Script `osetval` and the pack's own
+/// food/drink changes write through the same record, so a script and a player
+/// see the same object.
+pub fn effective_values(world: &World, item: Entity) -> Option<[i32; 4]> {
+    let mut values = item_def(world, item)?.values;
+    if let Some(over) = world.get::<DgObjOverride>(item) {
+        for (slot, override_value) in values.iter_mut().zip(over.values) {
+            if let Some(value) = override_value {
+                *slot = value;
+            }
+        }
+    }
+    Some(values)
+}
+
+/// One live value of an item ([`effective_values`]).
+pub fn effective_value(world: &World, item: Entity, idx: usize) -> i32 {
+    effective_values(world, item)
+        .and_then(|values| values.get(idx).copied())
+        .unwrap_or(0)
+}
+
+/// Change an item's per-instance override record, creating it on first use.
+fn with_override(world: &mut World, item: Entity, change: impl FnOnce(&mut DgObjOverride)) {
+    if world.get::<Item>(item).is_none() {
+        return;
+    }
+    if world.get::<DgObjOverride>(item).is_none() {
+        world.entity_mut(item).insert(DgObjOverride::default());
+    }
+    if let Some(mut over) = world.get_mut::<DgObjOverride>(item) {
+        change(&mut over);
+    }
+}
+
+/// Write one live value (`GET_OBJ_VAL(obj, idx) = value`).
+pub fn set_effective_value(world: &mut World, item: Entity, idx: usize, value: i32) {
+    if idx >= 4 {
+        return;
+    }
+    with_override(world, item, |over| over.values[idx] = Some(value));
+}
+
+/// The item's live weight: the prototype's overridden by a script's
+/// `GET_OBJ_WEIGHT` (and the pack's own liquid weight changes).
+pub fn effective_weight(world: &World, item: Entity) -> i32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(weight) = over.weight
+    {
+        return weight;
+    }
+    item_def(world, item).map_or(0, |def| i32::try_from(def.weight).unwrap_or(i32::MAX))
+}
+
+/// Write an item's live weight (`GET_OBJ_WEIGHT = value`).
+pub fn set_effective_weight(world: &mut World, item: Entity, value: i32) {
+    with_override(world, item, |over| over.weight = Some(value));
+}
+
+/// The item's live cost, overridden by a script (`GET_OBJ_COST`).
+pub fn effective_cost(world: &World, item: Entity) -> u32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(cost) = over.cost
+    {
+        return u32::try_from(cost.max(0)).unwrap_or(u32::MAX);
+    }
+    item_def(world, item).map_or(0, |def| def.cost)
+}
+
+/// The item's live rent, overridden by a script (`GET_OBJ_RENT`).
+pub fn effective_rent(world: &World, item: Entity) -> u32 {
+    if let Some(over) = world.get::<DgObjOverride>(item)
+        && let Some(rent) = over.rent
+    {
+        return u32::try_from(rent.max(0)).unwrap_or(u32::MAX);
+    }
+    item_def(world, item).map_or(0, |def| def.rent)
+}
+
+/// Write the item's live keyword list (`obj->name`): a script command or the
+/// drink container's liquid name sets it.
+pub fn set_effective_keywords(world: &mut World, item: Entity, keywords: &str) {
+    let alias: String = keywords.chars().take(4096).collect();
+    with_override(world, item, |over| over.alias = Some(alias));
+}
+
+/// The item's live keyword list, as `obj->name`: a script or liquid alias
+/// wins over the prototype keywords.
+pub fn effective_keywords(world: &World, item: Entity) -> String {
+    if let Some(alias) = world
+        .get::<DgObjOverride>(item)
+        .and_then(|over| over.alias.as_deref())
+        .filter(|alias| !alias.is_empty())
+    {
+        return alias.to_owned();
+    }
+    item_def(world, item)
+        .map(|def| def.keywords.join(" "))
+        .unwrap_or_default()
 }
 
 /// `FixedUpdate`, before the engine's litter sweep: spare fixtures a script

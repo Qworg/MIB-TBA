@@ -237,6 +237,7 @@ impl Plugin for TbaPlugin {
         app.init_resource::<mib_stdlib::route::GenreCommands>();
         crate::lockpick::register(app);
         app.init_resource::<crate::body::RecoveryTicker>();
+        app.init_resource::<crate::conditions::ConditionsTicker>();
         app.init_resource::<ScoreContributors>();
         app.world_mut()
             .resource_mut::<ScoreContributors>()
@@ -401,6 +402,7 @@ impl Plugin for TbaPlugin {
             (
                 crate::bank::handle_bank_commands,
                 crate::practice::handle_practice_commands,
+                crate::player_cmds::handle_player_commands,
             )
                 .chain()
                 .in_set(TbaGame::Extras),
@@ -463,19 +465,24 @@ impl Plugin for TbaPlugin {
         // linked carried items, rebuild the runtime worn map from the saved
         // `SaveId`s. Gated on `Without<TbaEquipment>` so it runs once per login
         // and never clobbers live equipment.
+        // Return a character's rented/cryo items once the login has made the
+        // player live, then rebuild the runtime worn map from the saved slots.
+        // `Added<Player>` makes the restore one-shot per session. The rent
+        // strip keeps `TbaEquipmentSave`, so a rented weapon comes back worn;
+        // chained in one set, because the item must exist before relinking.
         app.add_systems(
             Update,
-            crate::equipment::restore_equipment_from_save
+            (
+                crate::rent::restore_rented_items,
+                crate::equipment::restore_equipment_from_save,
+            )
+                .chain()
                 .in_set(BridgeSet::Game)
                 .after(attach_pending_holders),
         );
-        // Return a character's rented/cryo items once the login has made the
-        // player live. `Added<Player>` makes this one-shot per session.
         app.add_systems(
             Update,
-            crate::rent::restore_rented_items
-                .in_set(BridgeSet::Game)
-                .after(crate::equipment::restore_equipment_from_save),
+            crate::combat::restore_fighting_without_target.in_set(BridgeSet::Game),
         );
 
         // Combat rounds on their own clock, after this frame's commands have
@@ -522,6 +529,7 @@ impl Plugin for TbaPlugin {
                 crate::zones::zone_reset_system,
                 crate::items::attach_item_timers,
                 crate::items::tick_item_timers,
+                crate::conditions::hourly_conditions,
                 crate::body::recover,
                 crate::clock::apply_night_darkness,
                 crate::combat::npc_combatant_system,

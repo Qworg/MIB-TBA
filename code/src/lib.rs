@@ -26,8 +26,10 @@
 
 pub mod bank;
 pub mod body;
+pub mod carry;
 pub mod clock;
 pub mod combat;
+pub mod conditions;
 pub mod content;
 pub mod dg;
 pub mod equipment;
@@ -36,6 +38,7 @@ pub mod lockpick;
 pub mod mail;
 pub mod module;
 pub mod petshop;
+pub mod player_cmds;
 pub mod practice;
 pub mod rent;
 pub mod shops;
@@ -68,6 +71,9 @@ pub mod prelude {
         level_for_xp, mag_savingthrow, npc_combatant_from_stats, npc_combatant_system,
         player_combatant_system, pursuit_system, resolve_class_key, resolve_rounds, reward_for,
         run_due_round, saving_throws, weapon_dice, xp_threshold, xp_to_advance,
+    };
+    pub use crate::conditions::{
+        DRUNK, HUNGER, THIRST, condition, gain_condition, hourly_conditions,
     };
     pub use crate::content::{
         AffectDef, AffectLocation, Attribute, DoorReset, ItemAffectFlag, ItemExtraFlag, LevelBonus,

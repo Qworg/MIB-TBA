@@ -54,10 +54,19 @@ mod table;
 pub(crate) mod world;
 
 pub(crate) use table::DoorCmd;
+pub(crate) use table::DropMode;
 use table::{COMMANDS, Handler};
 
 pub use fight::{add_follower, circle_follow, stop_follower};
 pub use world::TbaNpcGold;
+
+/// Run `do_drop` for `drop`, `junk` or `donate` on a player or NPC entity.
+pub(crate) fn drop_verb(host: &mut EcsHost<'_>, ch: Entity, line: &str, mode: DropMode) {
+    let Some(uid) = host.uid(ch) else {
+        return;
+    };
+    item::do_drop(host, uid, line, mode);
+}
 
 /// `command_interpreter(ch, line)`: have `ch` perform an ordinary game command.
 pub fn mud_command(host: &mut EcsHost<'_>, ch: Uid, line: &str) {

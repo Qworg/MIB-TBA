@@ -39,12 +39,28 @@ const ANSWERED: &[&str] = &[
     "sneak",
     "hide",
     "pick_lock",
+    "use",
+    "recite",
+    "fill",
+    "pour",
+    "junk",
+    "donate",
+    "gold",
+    "where",
+    "scan",
+    "levels",
+    "title",
+    "split",
+    "order",
+    "enter",
+    "reply",
+    "track",
 ];
 
 /// Commands the engine leaves to a genre module and Circle has no form of
 /// (`use`, for wands and staves, is not modelled).
 const UNKNOWN: &[&str] = &[
-    "skill", "craft", "recipes", "repair", "use", "recall", "advance", "retreat",
+    "skill", "craft", "recipes", "repair", "recall", "advance", "retreat",
 ];
 
 /// Whether `line` is a staff member's `kick <player>`: the engine's command to
@@ -89,6 +105,7 @@ pub fn take_pack_verbs(world: &mut World, mut cursor: Local<MessageCursor<Comman
         let mut words = line.split_whitespace();
         let word = words.next().unwrap_or_default().to_lowercase();
         let refusal = match word.as_str() {
+            "report" | "leave" if line.split_whitespace().nth(1).is_none() => None,
             "kick" => {
                 let target = words.next().unwrap_or_default();
                 let mut players = world.query::<&Player>();

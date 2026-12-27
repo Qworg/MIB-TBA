@@ -59,6 +59,36 @@ verbs:
   practice:
     description: Spend a practice session at a guildmaster.
     effects: []
+  gold:
+    description: Count the gold you carry.
+    effects: []
+  where:
+    description: List the players in your zone.
+    effects: []
+  scan:
+    description: Look into nearby rooms.
+    effects: []
+  levels:
+    description: Show the experience required for levels.
+    effects: []
+  title:
+    description: Set your character's title.
+    effects: []
+  split:
+    description: Split coins among your party.
+    effects: []
+  order:
+    description: Order a follower to do something.
+    effects: []
+  enter:
+    description: Enter an indoor room through an exit.
+    effects: []
+  reply:
+    description: Reply to the last player who told you.
+    effects: []
+  track:
+    description: Follow a trail toward someone in the world.
+    effects: []
   time:
     description: Report the in-world time.
     effects: []
@@ -103,6 +133,24 @@ verbs:
     effects: []
   remove:
     description: Stop using something you wear.
+    effects: []
+  fill:
+    description: Fill a drink container from a fountain.
+    effects: []
+  pour:
+    description: Pour a drink out or into another container.
+    effects: []
+  use:
+    description: Use a held wand or staff.
+    effects: []
+  recite:
+    description: Recite a scroll.
+    effects: []
+  junk:
+    description: Destroy an item or coins for a small reward.
+    effects: []
+  donate:
+    description: Donate an item or coins.
     effects: []
   eat:
     description: Eat some food.

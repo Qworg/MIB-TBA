@@ -66,6 +66,12 @@ enum Action {
     Drink(String),
     Sip(String),
     Quaff(String),
+    Fill(String),
+    Pour(String),
+    Use(String),
+    Recite(String),
+    Junk(String),
+    Donate(String),
 }
 
 /// Read what a command asks of the item intake, if anything.
@@ -91,6 +97,12 @@ fn parse(input: &PlayerInput) -> Option<Action> {
         "drink" => Some(Action::Drink(rest)),
         "sip" => Some(Action::Sip(rest)),
         "quaff" => Some(Action::Quaff(rest)),
+        "fill" => Some(Action::Fill(rest)),
+        "pour" => Some(Action::Pour(rest)),
+        "use" => Some(Action::Use(rest)),
+        "recite" => Some(Action::Recite(rest)),
+        "junk" => Some(Action::Junk(rest)),
+        "donate" => Some(Action::Donate(rest)),
         "look" | "l" | "examine"
             if rest
                 .split_once(char::is_whitespace)
@@ -169,6 +181,16 @@ fn run_own(host: &mut EcsHost<'_>, ch: Entity, action: &Action) {
         Action::Drink(args) => consume::do_drink(host, ch, args, false),
         Action::Sip(args) => consume::do_drink(host, ch, args, true),
         Action::Quaff(args) => consume::do_quaff(host, ch, args),
+        Action::Fill(args) => consume::do_fill(host, ch, args),
+        Action::Pour(args) => consume::do_pour(host, ch, args),
+        Action::Use(args) => consume::do_use(host, ch, args, false),
+        Action::Recite(args) => consume::do_use(host, ch, args, true),
+        Action::Junk(args) => {
+            crate::dg::mobcmd::drop_verb(host, ch, args, crate::dg::mobcmd::DropMode::Junk)
+        }
+        Action::Donate(args) => {
+            crate::dg::mobcmd::drop_verb(host, ch, args, crate::dg::mobcmd::DropMode::Donate)
+        }
         Action::Gated(_) => {}
     }
 }

@@ -529,10 +529,50 @@ fn a_boot_clears_the_gear_of_departed_mobs() {
     let bag = world.spawn(PendingHolder("npc:tba_npc_3060:0".into())).id();
     let inside = world.spawn(ContainedBy(bag)).id();
     let players = world.spawn(PendingHolder("character:7".into())).id();
+    let placed = world
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_1"),
+                name: "a zone item".into(),
+                description: String::new(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            mib_stdlib::prelude::ItemPlacement::Ground {
+                room: "tba.1".into(),
+                dropped_at_unix: None,
+            },
+        ))
+        .id();
+    let dropped = world
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_1"),
+                name: "a dropped item".into(),
+                description: String::new(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            mib_stdlib::prelude::ItemPlacement::Ground {
+                room: "tba.1".into(),
+                dropped_at_unix: Some(1_700_000_000),
+            },
+        ))
+        .id();
     app.update();
     assert!(app.world().get_entity(bag).is_err());
     assert!(app.world().get_entity(inside).is_err());
     assert!(app.world().get_entity(players).is_ok());
+    assert!(
+        app.world().get_entity(placed).is_err(),
+        "a zone-placed item is cleared before the reset re-places it"
+    );
+    assert!(
+        app.world().get_entity(dropped).is_ok(),
+        "a player-dropped item stays"
+    );
 
     let late = app
         .world_mut()

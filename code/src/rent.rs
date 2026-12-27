@@ -17,7 +17,7 @@ use crate::combat::WieldedWeapon;
 use crate::content::TbaItemDef;
 use crate::dg::intake::commands::{claim_id, is_claimed};
 use crate::dg::out::{is_playing, send_to_char};
-use crate::equipment::{TbaEquipment, TbaEquipmentSave};
+use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::spec::TbaSpecProc;
 
@@ -132,10 +132,12 @@ fn spend_gold(world: &mut World, player: Entity, amount: u32) -> bool {
     true
 }
 
+/// Take the worn set off for storage while keeping its persisted slot map, so
+/// the login restore can put the returned items back where they were worn.
 fn strip_worn(world: &mut World, player: Entity) {
     world
         .entity_mut(player)
-        .remove::<(TbaEquipment, TbaEquipmentSave, WieldedWeapon)>();
+        .remove::<(TbaEquipment, WieldedWeapon)>();
 }
 
 /// `Update`, after the router: `offer`/`rent` at a receptionist.
@@ -250,14 +252,18 @@ pub fn handle_rent_commands(world: &mut World, mut cursor: Local<MessageCursor<C
 }
 
 /// `Update`: when a player enters, hand back anything parked under their
-/// account. `Added<Player>` runs once per login.
-pub fn restore_rented_items(players: Query<&Player, Added<Player>>, mut commands: Commands) {
-    for player in &players {
-        let account = player.account_id;
-        commands.queue(move |world: &mut World| {
-            let _ = restore_player_items(world, account, "rent");
-            let _ = restore_player_items(world, account, "cryo");
-        });
+/// account. `Added<Player>` runs once per login. Exclusive so the items are
+/// attached before `restore_equipment_from_save` relinks the saved worn slots
+/// in the same frame.
+pub fn restore_rented_items(world: &mut World) {
+    let accounts: Vec<u64> = world
+        .query_filtered::<&Player, Added<Player>>()
+        .iter(world)
+        .map(|player| player.account_id)
+        .collect();
+    for account in accounts {
+        let _ = restore_player_items(world, account, "rent");
+        let _ = restore_player_items(world, account, "cryo");
     }
 }
 

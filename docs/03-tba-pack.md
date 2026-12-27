@@ -361,11 +361,12 @@ Each class's `granted_skills` also names the Circle **skills** it learns, and
 `tba.classes.skill_levels` carries `init_spell_levels()`'s
 (`tbamud/src/class.c:1652-1664`) minimum level per class:
 
-- Warrior: `kick` (1), `rescue` (3), `bash` (12).
-- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `hide` (5).
+- Warrior: `kick` (1), `rescue` (3), `track` (9), `bash` (12).
+- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `hide` (5), `track` (6).
 
 `mib_tba::skills` serves the commands `backstab`, `kick`, `bash`, `rescue`,
-`assist [ally]`, `consider`, `sneak`, `hide` and `pick_lock <direction>`, each
+`assist [ally]`, `consider`, `sneak`, `hide`, `pick_lock <direction>` and
+`track <name>` (the trail-direction BFS in `mib_tba::player_cmds`), each
 parsed from `PlayerInput::RawLine` and gated on the class skill and its minimum
 level. `assist` and `consider` are universal (`do_assist`/`do_consider` have no
 class gate). `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden`
@@ -378,7 +379,8 @@ seam (a `detect invisibility`/`sense life` cast grants the matching engine
 locked door, and writes the room's runtime `RoomState` exactly like the zone
 engine's `D` reset. The bare stdlib `pick` command (`handle_pick`) is
 router-owned and cannot be overridden. See `docs/runbook.md` §6/§8 for the
-system wiring and the remaining limits (there is no practice system).
+system wiring and the remaining limits (`mib_tba::practice` supplies the
+guildmaster practice percentages).
 
 ---
 
@@ -437,6 +439,6 @@ The converter analyses every emitted script with `dg_vm::analyze` and writes the
 result into the drop report's `trigger_coverage`: lines by class, control and
 statement histograms, `wait` forms, script commands, structural errors and the
 mob-command words. The supported mob words come from the game's `cmd_info[]`
-table (`mib_tba::dg::mobcmd::supported_mob_words`, 42 supported / 94 unsupported
+table (`mib_tba::dg::mobcmd::supported_mob_words`, 55 supported / 81 unsupported
 in the tbaMUD corpus). `tbaport triage` still writes the standalone
 classification `reports/trigger-triage.json`.

@@ -201,6 +201,27 @@ pub fn npc_combatant_system(
     }
 }
 
+/// A restored combatant's transient fight state.
+///
+/// `TbaCombatant::target` is not persisted (an `Entity` does not survive a
+/// restart), so a character saved in the middle of a fight loads in the
+/// `Fighting` position with no target. Without this, `position_gate` would
+/// refuse every command forever because no round could end the fight. The
+/// restore puts an alive, targetless fighter back on their feet, as Circle's
+/// reconnect/`stop_fighting` path does.
+pub fn restore_fighting_without_target(
+    mut restored: Query<&mut TbaCombatant, Added<TbaCombatant>>,
+) {
+    for mut combatant in &mut restored {
+        if combatant.target.is_none()
+            && combatant.position == Position::Fighting
+            && combatant.is_alive()
+        {
+            combatant.position = Position::Standing;
+        }
+    }
+}
+
 /// `BridgeSet::Game` (after the stdlib router): turn `CharacterCreated` into
 /// `TbaProgress` + `TbaCombatant` for the chosen class.
 ///

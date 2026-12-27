@@ -291,6 +291,26 @@ fn take(host: &mut EcsHost<'_>, actor: Entity, target: Entity, source: Option<&s
         deny(host.world, actor, format!("{name}: you can't take that!"));
         return;
     }
+    let name = item_name(host, target);
+    match crate::carry::check_add(host.world, actor, target) {
+        Ok(()) => {}
+        Err(crate::carry::CarryRefusal::Count) => {
+            deny(
+                host.world,
+                actor,
+                format!("{}: you can't carry that many items.", cap(&name)),
+            );
+            return;
+        }
+        Err(crate::carry::CarryRefusal::Weight) => {
+            deny(
+                host.world,
+                actor,
+                format!("{}: you can't carry that much weight.", cap(&name)),
+            );
+            return;
+        }
+    }
     let (Some(obj), Some(ch)) = (host.uid(target), host.uid(actor)) else {
         prompt(host.world, actor);
         return;
@@ -299,7 +319,6 @@ fn take(host: &mut EcsHost<'_>, actor: Entity, target: Entity, source: Option<&s
         prompt(host.world, actor);
         return;
     }
-    host.unsupported("carry_limit", "the pack has no carrying capacity or weight");
     // Out of a bag they already carry is not an acquisition.
     let had = host
         .world
@@ -310,7 +329,6 @@ fn take(host: &mut EcsHost<'_>, actor: Entity, target: Entity, source: Option<&s
     if !had {
         collected(host.world, actor, target);
     }
-    let name = item_name(host, target);
     let message = match source {
         Some(container_name) => format!("You take {name} from the {container_name}."),
         None => format!("You pick up {name}."),
@@ -629,6 +647,16 @@ fn unequip(host: &mut EcsHost<'_>, actor: Entity, slot_word: &str) {
             host.world,
             actor,
             &format!("You can't remove {name}, it must be CURSED!"),
+        );
+        prompt(host.world, actor);
+        return;
+    }
+    if crate::carry::carried_count(host.world, actor) >= crate::carry::max_count(host.world, actor)
+    {
+        tell(
+            host.world,
+            actor,
+            &format!("{name}: you can't carry that many items."),
         );
         prompt(host.world, actor);
         return;

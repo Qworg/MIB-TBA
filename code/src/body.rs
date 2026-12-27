@@ -181,45 +181,77 @@ pub fn hourly_gain(position: Position, caster: bool) -> (i32, i32, i32) {
 }
 
 /// `FixedUpdate`: the hourly recovery of every character that is not dying.
-pub fn recover(
-    clock: Option<Res<TimeOfDay>>,
-    content: Option<Res<TbaContent>>,
-    mut ticker: ResMut<RecoveryTicker>,
-    mut bodies: Query<(&mut TbaCombatant, Option<&TbaProgress>, Option<&NpcKey>)>,
-) {
-    let (Some(clock), Some(content)) = (clock, content) else {
+///
+/// Runs after the conditions have been aged by [`crate::conditions`] for the
+/// same hour, so a hungry or thirsty player recovers at a quarter rate, as
+/// `hit_gain`/`mana_gain`/`move_gain` do (`tbamud/src/limits.c:91-170`).
+pub fn recover(world: &mut World) {
+    let Some(clock) = world.get_resource::<TimeOfDay>().cloned() else {
         return;
     };
-    let hours = i32::try_from(ticker.0.due_hours(&clock)).unwrap_or(i32::MAX);
+    let hours = {
+        let mut ticker = world.get_resource_or_insert_with(RecoveryTicker::default);
+        i32::try_from(ticker.0.due_hours(&clock)).unwrap_or(i32::MAX)
+    };
     if hours == 0 {
         return;
     }
-    for (mut body, progress, npc) in &mut bodies {
-        if body.position < Position::Stunned || !body.is_alive() {
+    let bodies: Vec<Entity> = world
+        .query_filtered::<Entity, With<TbaCombatant>>()
+        .iter(world)
+        .collect();
+    for entity in bodies {
+        let Some((position, alive, max_hp, max_mana, max_move)) =
+            world.get::<TbaCombatant>(entity).map(|body| {
+                (
+                    body.position,
+                    body.is_alive(),
+                    body.max_hp,
+                    body.max_mana,
+                    body.max_move_points,
+                )
+            })
+        else {
+            continue;
+        };
+        if position < Position::Stunned || !alive {
             continue;
         }
-        let (hit, mana, movement) = match progress {
-            Some(progress) => hourly_gain(
-                body.position,
-                content
-                    .classes
-                    .get(&progress.class)
-                    .is_some_and(|class| class.mana_dice.is_some()),
-            ),
+        let (hit, mana, movement) = match world.get::<TbaProgress>(entity) {
+            Some(progress) => {
+                let caster = world
+                    .get_resource::<TbaContent>()
+                    .and_then(|content| content.classes.get(&progress.class))
+                    .is_some_and(|class| class.mana_dice.is_some());
+                hourly_gain(position, caster)
+            }
             None => {
-                let level = npc
-                    .and_then(|npc| content.npc_stats.get(&npc.0))
+                let level = world
+                    .get::<NpcKey>(entity)
+                    .and_then(|npc| {
+                        world
+                            .get_resource::<TbaContent>()
+                            .and_then(|content| content.npc_stats.get(&npc.0))
+                    })
                     .map_or(1, |stats| i32::try_from(stats.level).unwrap_or(1));
                 (level, level, level)
             }
+        };
+        let (hit, mana, movement) = if crate::conditions::depleted(world, entity) {
+            (hit / 4, mana / 4, movement / 4)
+        } else {
+            (hit, mana, movement)
+        };
+        let Some(mut body) = world.get_mut::<TbaCombatant>(entity) else {
+            continue;
         };
         let gained = |current: i32, gain: i32, max: i32| {
             current.max(current.saturating_add(gain.saturating_mul(hours)).min(max))
         };
         let next = (
-            gained(body.hp, hit, body.max_hp),
-            gained(body.mana, mana, body.max_mana),
-            gained(body.move_points, movement, body.max_move_points),
+            gained(body.hp, hit, max_hp),
+            gained(body.mana, mana, max_mana),
+            gained(body.move_points, movement, max_move),
         );
         // Written only on a real change, so a healthy world saves nothing.
         if next != (body.hp, body.mana, body.move_points) {

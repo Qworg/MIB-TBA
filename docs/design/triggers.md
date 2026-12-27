@@ -639,19 +639,21 @@ The full set the host reports (from `code/src/dg/host/*`, `code/src/dg/intake/*`
 | group | keys |
 |---|---|
 | character | `char_sex` / `char_set_sex`, `char_weight`, `char_str_add` / `char_set_str_add`, `char_wait_state` / `char_set_wait_state`, `char_pref_flags`, `char_act_flag_inert`, `char_quest_completed`, `char_set_class`, `char_set_level_npc`, `char_npc_no_combat_state`, `char_set_stat_no_combat_state`, `char_update_pos_dead` |
-| object | `obj.alias`, `obj.val.effect`, `obj.cost.effect`, `obj.rent.effect`, `obj.weight.effect`, `obj.apply.effect` |
+| object | `obj.alias`, `obj.cost.effect`, `obj.rent.effect`, `obj.apply.effect` |
 | magic | `magic_spell_not_carried`, `magic_obj_target`, `magic_alter_objs`, `magic_spell_inert`, `magic_affect_apply`, `magic_affect_bit` |
-| world / items | `mhunt`, `mtransform.stats`, `exit.description`, `carry_limit`, `put_curse_container`, `food_bites`, `food_poison`, `drink_level`, `drink_poison`, `quaff_wait_state`, `death_cry`, `reset_wear_otrigger` |
+| world / items | `mhunt`, `mtransform.stats`, `exit.description`, `put_curse_container`, `food_poison`, `drink_poison`, `quaff_wait_state`, `magic_item_wait_state`, `death_cry`, `reset_wear_otrigger` |
 | NPC interpreter | `mobcmd.aff_flying`, `mobcmd.aff_waterwalk`, `mobcmd.indoors`, `mobcmd.container_closed`, `mobcmd.container_door`, `mobcmd.gemote`, `mobcmd.force_player`, and `mobcmd.<command>` for every `cmd_info[]` row whose handler is `Unmodelled` |
 
 A write/read pair (`char_str_add` / `char_set_str_add`, `char_sex` /
 `char_set_sex`, `char_wait_state` / `char_set_wait_state`) logs the read key and
-the write key separately; a script that only reads logs the read key. The
-`obj.*.effect` and `char_act_flag_inert` keys mean the write is recorded in the
-per-instance override but no pack system reads it (the pack reads the
-prototype), so the value is visible to the next script but not to the pack's own
-systems. A `mobcmd.*` key is a command word the interpreter recognises but does
-not model; a word it does not recognise is `Huh?!?`, not an unmodelled key.
+the write key separately; a script that only reads logs the read key. Object
+values (`obj_set_val`) and weights (`obj_set_weight`) are now read by the
+pack's food/drink, magic-item and carrying systems through `DgObjOverride`;
+`obj.cost.effect`, `obj.rent.effect` and `obj.apply.effect` mean those writes
+are visible to the next script but the pack's shops, rent and equipment still
+read the prototype. A `mobcmd.*` key is a command word the interpreter
+recognises but does not model; a word it does not recognise is `Huh?!?`, not
+an unmodelled key.
 
 ---
 

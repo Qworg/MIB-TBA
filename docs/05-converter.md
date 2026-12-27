@@ -306,8 +306,9 @@ have no schema field (they are class rules, not world data), but they are
 **implemented as pack gameplay** in `mib_tba::skills` (GitHub issue #25). They
 are recorded once in the report's `global_drops` (`combat_skill`) so the class
 vocabulary stays traceable, with a reason that names the implementation rather
-than a non-goal: `backstab`, `kick`, `bash`, `rescue`, `assist`, `consider`.
-The per-class minimum levels live in `tba.classes.skill_levels`.
+than a non-goal: `backstab`, `kick`, `bash`, `rescue`, `assist`, `consider`,
+and `track` (the non-combat skill with the same vocabulary). The per-class
+minimum levels live in `tba.classes.skill_levels`.
 
 ### 3.3 Items
 

@@ -72,7 +72,15 @@ accounts and characters are lost when it stops. See
 [`docs/runbook.md`](docs/runbook.md) §4.
 
 A new character is a name and a class: `warrior`, `thief`, `cleric` or
-`magic_user` (for example `Bob warrior`).
+`magic_user` (for example `Bob warrior`). The usual Circle commands are
+available: movement, `look`, `get`/`drop`/`give`/`put`/`wear`/`wield`/`hold`/
+`remove`, `eat`/`drink`/`fill`/`pour`/`use`/`recite`, `kill`/`flee` and the
+class skills, `cast`, shops (`list`/`buy`/`sell`/`value`), banks
+(`balance`/`deposit`/`withdraw`), `offer`/`rent`, quests
+(`quests`/`accept`/`turnin`), chat (`say`/`tell`/`reply`/`gossip`/`shout`/
+`whisper`), and the player information commands (`score`, `inventory`,
+`equipment`, `gold`, `where`, `scan`, `levels`, `title`, `split`, `report`,
+`track`, `enter`/`leave`, `time`).
 
 ## Status
 

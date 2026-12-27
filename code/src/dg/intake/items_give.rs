@@ -23,7 +23,7 @@ use crate::content::ItemExtraFlag;
 use crate::dg::host::EcsHost;
 use crate::dg::mobcmd::quest_item;
 use crate::module::TbaContent;
-use dg_vm::{BaseHost, WorldHost};
+use dg_vm::WorldHost;
 
 /// The coins a non-player character carries.
 ///
@@ -214,7 +214,22 @@ fn perform_give(host: &mut EcsHost<'_>, ch: Entity, victim: Entity, obj: Uid) {
         );
         return;
     }
-    host.unsupported("carry_limit", "the pack has no carrying capacity or weight");
+    if crate::carry::carried_count(host.world, victim)
+        >= crate::carry::max_count(host.world, victim)
+    {
+        tell(
+            host.world,
+            ch,
+            &format!("{} seems to have their hands full.", host.name(victim_uid)),
+        );
+        return;
+    }
+    let carrying = crate::carry::carried_weight(host.world, victim)
+        .saturating_add(crate::carry::total_weight(host.world, item));
+    if carrying > crate::carry::max_weight(host.world, victim) {
+        tell(host.world, ch, "They can't carry that much weight.");
+        return;
+    }
     host.world
         .entity_mut(item)
         .remove::<(Location, GroundItem, ContainedBy)>()

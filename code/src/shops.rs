@@ -25,10 +25,14 @@ use mib_stdlib::prelude::{
     Room, SessionState, Wallet, spawn_item_carried_by_entity,
 };
 
+use crate::carry::{max_count_for, max_weight_for};
 use crate::combat::commands::{broadcast, deny, text};
-use crate::combat::model::{EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaProgress};
+use crate::combat::model::{
+    EVIL_ALIGNMENT, GOOD_ALIGNMENT, TbaAlignment, TbaAttributes, TbaCombatant, TbaProgress,
+};
 use crate::content::{ShopDef, ShopTrade};
 use crate::dg::intake::commands::is_claimed;
+use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::views::ActorView;
 use mib_stdlib::prelude::TimeOfDay;
@@ -286,6 +290,8 @@ fn plan_shop(
     npcs: &Query<(Entity, &NpcKey, &Location)>,
     rooms: &Query<&Room>,
     items: &Query<(Entity, &Item, &CarriedBy)>,
+    combatants: &Query<&TbaCombatant>,
+    equipment: &Query<&TbaEquipment>,
 ) -> Option<ShopPlan> {
     let room = player_room(players, session)?;
 
@@ -402,6 +408,53 @@ fn plan_shop(
                 .get(&item_id)
                 .map(|item| item.cost)
                 .unwrap_or(0);
+            // Circle's `shop.c:535-541` carrying checks.
+            let worn: Vec<Entity> = equipment
+                .get(session)
+                .map(|worn| worn.slots.values().copied().collect())
+                .unwrap_or_default();
+            let carried: Vec<(Entity, &Item)> = items
+                .iter()
+                .filter(|(entity, _, carried)| carried.0 == session && !worn.contains(entity))
+                .map(|(entity, item, _)| (entity, item))
+                .collect();
+            let level = progress.get(session).map_or(1, |progress| progress.level);
+            let attributes = combatants.get(session).map_or_else(
+                |_| TbaAttributes::neutral(),
+                |combatant| combatant.attributes,
+            );
+            if carried.len() >= max_count_for(attributes.dexterity, level) {
+                let name = content
+                    .items
+                    .get(&item_id)
+                    .and_then(|tba| tba.keywords.first().cloned())
+                    .unwrap_or_else(|| def.name.clone());
+                return Some(ShopPlan::Refused {
+                    line: format!("{name}: You can't carry any more items."),
+                    error: true,
+                });
+            }
+            let carried_weight: i32 = carried
+                .iter()
+                .filter_map(|(_, item)| content.items.get(&item.def_id))
+                .fold(0i32, |total, item| {
+                    total.saturating_add(i32::try_from(item.weight).unwrap_or(i32::MAX))
+                });
+            let new_weight = content
+                .items
+                .get(&item_id)
+                .map_or(0, |item| i32::try_from(item.weight).unwrap_or(i32::MAX));
+            if carried_weight.saturating_add(new_weight) > max_weight_for(attributes.strength) {
+                let name = content
+                    .items
+                    .get(&item_id)
+                    .and_then(|tba| tba.keywords.first().cloned())
+                    .unwrap_or_else(|| def.name.clone());
+                return Some(ShopPlan::Refused {
+                    line: format!("{name}: You can't carry that much weight."),
+                    error: true,
+                });
+            }
             let price = shop_price(cost, shop.buy_multiplier);
             Some(ShopPlan::Buy {
                 shop: shop_id,
@@ -613,6 +666,8 @@ pub fn handle_shop_commands(
     clock: Option<Res<TimeOfDay>>,
     mut purses: Query<&mut Wallet>,
     items: Query<(Entity, &Item, &CarriedBy)>,
+    combatants: Query<&TbaCombatant>,
+    equipment: Query<&TbaEquipment>,
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -661,6 +716,8 @@ pub fn handle_shop_commands(
             &npcs,
             &rooms,
             &items,
+            &combatants,
+            &equipment,
         ) else {
             continue;
         };

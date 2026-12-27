@@ -17,8 +17,8 @@
 use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{
-    ContainerContents, DoorState, Item, ItemId, Location, NpcId, NpcKey, Occupants, PendingHolder,
-    Player, Room, RoomIndex, RoomState, find_item_def, spawn_item_carried_by_entity,
+    ContainerContents, DoorState, Item, ItemId, ItemPlacement, Location, NpcId, NpcKey, Occupants,
+    PendingHolder, Player, Room, RoomIndex, RoomState, find_item_def, spawn_item_carried_by_entity,
     spawn_item_in_container, spawn_item_in_room, spawn_npc_from_content,
 };
 
@@ -140,10 +140,20 @@ pub fn zone_reset_system(world: &mut World) {
     world.insert_resource(resets);
 }
 
-/// Before the first reset of a boot: remove what the mobs of the last run were
-/// carrying. The resets make new mobs with new gear, so nothing would ever claim
-/// it, and it would count against each item's world limit until the new mobs
-/// came unarmed.
+/// Before the first reset of a boot: remove what the last run left that the
+/// reset is about to create again.
+///
+/// * Items created by zone resets, placed on a room floor (`ItemPlacement::
+///   Ground { dropped_at_unix: None }`, written by [`crate::items::part_of_the_world`]):
+///   each boot re-runs every zone reset, and keeping last run's copies would
+///   let the world grow every restart until the reset `max_in_world` caps fill
+///   up. A player's dropped items are dated (`dropped_at_unix: Some`) and stay.
+///   Items held by an offline player are `PendingHolder("character:...")` and
+///   stay too.
+/// * What the mobs of the last run were carrying (`PendingHolder("npc:...")`):
+///   the resets make new mobs with new gear, so nothing would ever claim it,
+///   and it would count against each item's world limit until the new mobs came
+///   unarmed.
 fn clear_departed_gear(world: &mut World) {
     let mut doomed: Vec<Entity> = world
         .query::<(Entity, &PendingHolder)>()
@@ -151,6 +161,20 @@ fn clear_departed_gear(world: &mut World) {
         .filter(|(_, holder)| holder.0.starts_with("npc:"))
         .map(|(item, _)| item)
         .collect();
+    let mut ground = world.query::<(Entity, &ItemPlacement)>();
+    for (entity, placement) in ground.iter(world) {
+        if world.get::<Item>(entity).is_some()
+            && matches!(
+                placement,
+                ItemPlacement::Ground {
+                    dropped_at_unix: None,
+                    ..
+                }
+            )
+        {
+            doomed.push(entity);
+        }
+    }
     while let Some(item) = doomed.pop() {
         if let Some(contents) = world.get::<ContainerContents>(item) {
             doomed.extend(contents.entities().iter().copied());

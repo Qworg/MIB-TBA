@@ -526,7 +526,7 @@ fn tba_spell_catalog_is_the_circle_catalog() {
         for skill in &class.granted_skills {
             if matches!(
                 skill.as_str(),
-                "kick" | "bash" | "rescue" | "sneak" | "hide" | "pick_lock" | "backstab"
+                "kick" | "bash" | "rescue" | "sneak" | "hide" | "pick_lock" | "backstab" | "track"
             ) {
                 continue;
             }

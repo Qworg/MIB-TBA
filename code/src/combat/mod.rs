@@ -26,7 +26,7 @@ pub use death::{
 };
 pub use init::{
     TbaNpcBase, default_class, fallback_combatant, npc_combatant_from_stats, npc_combatant_system,
-    player_combatant_system, resolve_class_key,
+    player_combatant_system, resolve_class_key, restore_fighting_without_target,
 };
 pub use model::{
     BASE_ATTRIBUTE, EVIL_ALIGNMENT, GOOD_ALIGNMENT, SaveType, TbaAlignment, TbaAttackDice,

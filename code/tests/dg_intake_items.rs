@@ -165,7 +165,17 @@ fn scene() -> Scene {
     let mut app = items_app();
     let temple = room(&mut app, 1);
     let alice = player(&mut app, temple, "Alice", 1);
-    app.world_mut().entity_mut(alice).insert(Wallet::new(100));
+    app.world_mut().entity_mut(alice).insert((
+        Wallet::new(100),
+        // The synthetic test character starts hungry and thirsty so eating and
+        // drinking reach the triggers; the conditions themselves have their own
+        // tests.
+        mib_tba::dg::chardata::TbaCharExtras {
+            hunger: 0,
+            thirst: 0,
+            ..Default::default()
+        },
+    ));
     let guard = npc(&mut app, temple, 10, "the guard");
     Scene {
         app,
@@ -1036,7 +1046,11 @@ fn drinking_leaves_the_container_and_a_refusal_stops_it() {
         Some(s.alice),
         "the container stays"
     );
-    assert!(s.app.world().resource::<DgLog>().count("drink_level") >= 1);
+    assert_eq!(
+        mib_tba::items::effective_value(s.app.world(), flask2, 1),
+        0,
+        "the limited flask is emptied by the drink"
+    );
 }
 
 #[test]

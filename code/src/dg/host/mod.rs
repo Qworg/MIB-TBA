@@ -14,7 +14,7 @@
 mod chars;
 mod commands;
 mod dispatch;
-mod magic;
+pub(crate) mod magic;
 mod objs;
 mod rooms;
 mod subst;
