@@ -1059,6 +1059,7 @@ fn door(
             difficulty: 0,
             default_closed: false,
             default_locked: false,
+            relock_secs: None,
         },
     );
     if let Some((closed, locked)) = state {

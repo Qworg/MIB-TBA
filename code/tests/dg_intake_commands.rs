@@ -1028,6 +1028,7 @@ fn door_world() -> (App, Entity, Entity) {
         difficulty: 0,
         default_closed: true,
         default_locked: false,
+        relock_secs: None,
     };
     let mut doors = Doors::default();
     doors.by_dir.insert(ExitKey::North, door);
@@ -1550,6 +1551,7 @@ fn locked_door_world() -> (App, Entity, Entity) {
             difficulty: 0,
             default_closed: true,
             default_locked: true,
+            relock_secs: None,
         },
     );
     app.world_mut().entity_mut(a).insert(doors);

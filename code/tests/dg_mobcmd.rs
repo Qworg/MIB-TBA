@@ -97,6 +97,7 @@ fn door(
             difficulty: 0,
             default_closed: closed,
             default_locked: locked,
+            relock_secs: None,
         },
     );
     world.get_mut::<RoomState>(room).unwrap().doors.insert(

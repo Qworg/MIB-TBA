@@ -219,6 +219,7 @@ fn set_flags(world: &mut World, room: Entity, key: ExitKey, flags: i32) {
             difficulty: 0,
             default_closed: closed,
             default_locked: locked,
+            relock_secs: None,
         });
         door.pickable = flags & EX_PICKPROOF == 0 && !blocked_only;
         door.default_closed = closed;

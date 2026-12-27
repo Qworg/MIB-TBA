@@ -941,6 +941,7 @@ fn map_room(
                 },
                 pickable: !pickproof,
                 difficulty: 0,
+                relock_secs: None,
             })
         } else {
             None

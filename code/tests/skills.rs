@@ -301,6 +301,7 @@ fn spawn_room_with_door(app: &mut App, direction: ExitKey, pickable: bool) -> En
             difficulty: 0,
             default_closed: true,
             default_locked: true,
+            relock_secs: None,
         },
     );
     let mut state = RoomState::default();
