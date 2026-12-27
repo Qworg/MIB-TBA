@@ -280,14 +280,14 @@ reason the item count is one higher than the source object count.
 | `attach_spec_procs`, `spec_proc_system` | `FixedUpdate` (after `npc_combatant_system`) | The C mobile special procedures named by `tba.npc_stats.spec_proc`. The castle staff (banzaii, rescue, cleaning, the guard inspection, the gambler/trainer emotes) and the mayor's and King's scheduled paths run here; the command-driven guild practice and receptionist rent are separate systems. |
 | `intercept_block_way` | `Update`, `CommandSet::PreRoute` (after `DgIntake::PreCommit`) | The castle `block_way` guards: Tim/Tom at the King's bedroom and Dick/David at the treasury refuse `east` for a player in their room. The line is claimed like any other pre-route refusal. |
 | `resolve_rounds`, `tick_buffs` | `TbaRound` (every 3 s on the frame clock) | Combat rounds. Deliberately **not** on `tick_hz`, so combat never forces the engine tick rate. |
-| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_player_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `gold`/`where`/`scan`/`levels`/`title`/`split`/`order`/`enter`/`reply`/`track`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `report` (no arguments, the group health report) and `leave` (no arguments, Circle's room exit) are routed away from the engine's fixed `report <player> <reason>`/`leave <channel>` forms only when bare, so the fixed commands still work. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`; `track` (thief 6, warrior 9) is a BFS trail-direction check with the thief starter 10% and the C's `rand_number(0, 101)` roll. `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
+| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_player_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `gold`/`where`/`scan`/`map`/`levels`/`title`/`split`/`order`/`enter`/`reply`/`track`/`steal`/`save`/`shout`/`holler`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock`/`steal` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `report` (no arguments, the group health report) and `leave` (no arguments, Circle's room exit) are routed away from the engine's fixed `report <player> <reason>`/`leave <channel>` forms only when bare, so the fixed commands still work. `shout` reaches awake players in the same zone and `holler` reaches everyone and costs 20 movement, both respecting `soundproof`, as in `do_gen_comm`. `save` reports and marks the player bundle dirty; a fixed-tick flush after `SaveSet` sends it to the writer (when no database is configured, the in-process `SaveMirror` gets it). `map` draws the C's ASCII map (`asciimap.c`) with the `normal`/`world` and distance arguments. `steal` uses the thief's `GET_SKILL` roll against a room target (item or coins), respects peaceful rooms and `CONFIG_PT_OFF` (players cannot be stolen from), runs the give/receive triggers and makes a caught NPC fight back. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`; `track` (thief 6, warrior 9) is a BFS trail-direction check with the thief starter 10% and the C's `rand_number(0, 101)` roll. `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
 | `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker). `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
 | `dg::with_host` | called from the intake systems | The single DG entry point. It ensures entity ids, attaches prototype triggers in attachment order, fires `load` for each new mob/object, runs the caller's `EcsHost` closure, then — when the VM goes idle — sweeps script-extracted characters and mirrors player globals into `TbaTriggerVars`. |
 | `DgIntake::CommandGate` (`command_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The `command` triggers (world → mob → object). A non-zero return claims the command in the engine's `HandledCommands`; pack handlers skip a line for which `is_claimed` is true. |
 | `body::position_gate`, `body::handle_position_commands` | `Update`, `CommandSet::PreRoute`, after `CommandGate`, before `PreCommit` | `command_interpreter`'s position check for players (from the `cmd_info[]` table NPCs use), then `stand`/`sit`/`rest`/`sleep`/`wake`. |
-| `body::recover` | `FixedUpdate` | Hourly hit point, mana and movement recovery (`limits.c`), at a new character's age; a zero hunger or thirst quarter-rate recovery applies, as in `hit_gain`/`mana_gain`/`move_gain`. Hunger and thirst live in the persisted `TbaCharExtras` and are changed by food, drink and `hourly_conditions`; poison is not modelled. |
+| `body::recover` | `FixedUpdate` | Hourly hit point, mana and movement recovery (`limits.c`), at a new character's age; a zero hunger or thirst quarter-rate recovery applies, as in `hit_gain`/`mana_gain`/`move_gain`. Hunger and thirst live in the persisted `TbaCharExtras` and are changed by food, drink and `hourly_conditions`. `AFF_POISON` lives in the persisted `TbaPoison`, quarters recovery and deals 2 damage per hour (`body::recover`), with the C's sick/death messages. |
 | `body::project_vitals` | `Update`, `GamePhase::Project` | Mirrors `TbaCombatant`/`TbaProgress` into the engine `Vitals` (prompt, GMCP, `score`). |
 | `DgIntake::PreCommit` (`precommit`, `items_intake`, `cast_gate`) | `Update`, `CommandSet::PreRoute`, before `route_commands` | The triggers that can refuse an action: `leave`, `door`, `get`, `drop`, `give`, `receive`, `bribe`, `wear`, `remove`, `consume`, `cast`. A refusal marks the command handled. The item intake also carries Circle's carrying limits (`CAN_CARRY_N` from dexterity and level, `CAN_CARRY_W` from `str_app[].carry_w`) on get, give, remove and shop buy, and the per-object values/weights of drink containers, food and magic items. `junk`/`donate` share the NPC `do_drop` path; `fill`/`pour` change liquid type/volume/weight through `DgObjOverride`; `use`/`recite` spend wand/staff charges or dissolve scrolls through `magic_call_magic`. |
 | `DgIntake::PostRoute` (`speech_and_acts`, `player_logins`, `typed_arrivals`) | `Update`, `BridgeSet::Game`, after `route_commands` and the pack handlers | The triggers that react to what happened: `speech`, `act`, `enter`, `greet`, `entry`, `memory`, `login`. |
@@ -417,18 +417,20 @@ These are recorded, not silent:
   `apply_night_darkness`) is both the persisted runtime authority and what the
   renderer consults.
 - **Player commands and conditions** are ported in `mib_tba::player_cmds`,
-  `consume`, `conditions`, `carry` and the item intake: `gold`, `where`,
-  `scan`, `levels`, `title`, `split`, `report` (bare form), `order`, `enter`,
-  `leave` (bare form), `reply` (with the last-tell record), `track`,
-  `junk`/`donate`, `fill`/`pour`, `use`/`recite`, and `eat`/`drink`/`quaff`.
-  Hunger, thirst and drunkenness are persisted (`TbaCharExtras`), decay hourly
-  and are changed by food/drink; carrying count and weight limits are enforced
-  on get, give, remove and shop buy; level titles use the C's neutral/male
-  table; level-range parsing matches `do_levels`. Not modelled: `steal`, `map`
-  and an explicit `save` verb (the engine persists automatically), poison
-  affects (food/drink poison still says so and is counted in `DgLog`), the
-  explicit `assemble`/`disassemble`/`write` family, and `holler`/`shout` use
-  the engine's realm-wide channel rather than Circle's zone-range rules.
+  `consume`, `conditions`, `carry`, `poison`, `map` and the item intake:
+  `gold`, `where`, `scan`, `map`, `levels`, `title`, `split`, `report` (bare
+  form), `order`, `enter`, `leave` (bare form), `reply` (with the last-tell
+  record), `track`, `steal`, `save`, `shout`/`holler` (zone/awake rules and
+  movement cost), `junk`/`donate`, `fill`/`pour`, `use`/`recite`, and
+  `eat`/`drink`/`quaff`. Hunger, thirst and drunkenness are persisted
+  (`TbaCharExtras`), decay hourly and are changed by food/drink; `AFF_POISON`
+  is persisted (`TbaPoison`), applied by poisoned food/drink and the `poison`
+  spell, deals 2 damage and quarters recovery hourly, and is removed by
+  `remove poison`; carrying count and weight limits are enforced on get, give,
+  remove and shop buy; level titles use the C's neutral/male table; level-range
+  parsing matches `do_levels`. Still not modelled: the explicit
+  `assemble`/`disassemble`/`write` family, object-target poisoning, and the
+  preference flags (`PRF_*`, including `noshout`/`notell`).
 - **Combat skills and tracking** are implemented as pack gameplay (issue #25):
   `backstab` (thief, level 3, piercing weapon), `kick` (warrior, level 1),
   `bash` (warrior, level 12), `rescue` (warrior, level 3), `assist` and
@@ -449,8 +451,8 @@ These are recorded, not silent:
     engine's `D` reset does (`code/src/zones/mod.rs::set_door_state`).
   - **Lockpicking** includes the engine's bare `pick` command through the
     pack's `CirclePickRule`; `pick_lock <direction>` is the class-gated form.
-    The thief's starting percentages include `sneak` 10, `hide` 5, `backstab`
-    10, `pick_lock` 10 and `track` 10.
+    The thief's starting percentages include `sneak` 10, `hide` 5, `steal` 15,
+    `backstab` 10, `pick_lock` 10 and `track` 10.
   - **Stealth is runtime-only, and drives the engine seam.** `TbaHidden`/
     `TbaSneaking` are never persisted (MIB does not persist Circle's
     affect-flag bitvector). `mib_tba::stealth::sync_concealment` mirrors them

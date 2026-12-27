@@ -269,7 +269,8 @@ pub fn do_eat(host: &mut EcsHost<'_>, ch: Entity, args: &str, taste: bool) {
             &format!("{who} coughs and utters some strange sounds."),
             &[],
         );
-        host.unsupported("food_poison", "the pack has no poison affect to apply");
+        let duration = u32::try_from(amount.max(0)).unwrap_or(0).saturating_mul(2);
+        crate::poison::apply(host.world, ch, duration);
     }
     if taste {
         let left = values[0].wrapping_sub(1);
@@ -456,7 +457,8 @@ pub fn do_drink(host: &mut EcsHost<'_>, ch: Entity, args: &str, sip: bool) {
             &format!("{who} chokes and utters some strange sounds."),
             &[],
         );
-        host.unsupported("drink_poison", "the pack has no poison affect to apply");
+        let duration = u32::try_from(amount.max(0)).unwrap_or(0).saturating_mul(3);
+        crate::poison::apply(host.world, ch, duration);
     }
     if limited_container {
         let left = values[1].saturating_sub(amount);

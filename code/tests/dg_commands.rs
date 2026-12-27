@@ -303,6 +303,7 @@ fn a_moved_player_is_registered_and_shown_the_room() {
             name: "Alice".into(),
             room: temple,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
     let (a, sq) = (uid(&mut app, alice), uid(&mut app, square));
@@ -1375,6 +1376,7 @@ fn mteleport_moves_a_player_and_shows_the_room() {
             name: "Alice".into(),
             room: alice_room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
     let g = uid(&mut app, guard);

@@ -2283,6 +2283,7 @@ fn online(app: &mut App, player_entity: Entity, room: Entity, session: u64) {
             name: "Alice".to_owned(),
             room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
 }

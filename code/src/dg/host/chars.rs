@@ -1297,6 +1297,9 @@ impl EcsHost<'_> {
         let Some(info) = spell_info(spell) else {
             return false;
         };
+        if info.id == "poison" && self.world.get::<crate::poison::TbaPoison>(entity).is_some() {
+            return true;
+        }
         let Some(def) = self.content().and_then(|c| c.spells.get(info.id)) else {
             return false;
         };

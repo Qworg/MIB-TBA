@@ -55,6 +55,11 @@ const ANSWERED: &[&str] = &[
     "enter",
     "reply",
     "track",
+    "map",
+    "save",
+    "steal",
+    "shout",
+    "holler",
 ];
 
 /// Commands the engine leaves to a genre module and Circle has no form of

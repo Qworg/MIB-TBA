@@ -362,11 +362,13 @@ Each class's `granted_skills` also names the Circle **skills** it learns, and
 (`tbamud/src/class.c:1652-1664`) minimum level per class:
 
 - Warrior: `kick` (1), `rescue` (3), `track` (9), `bash` (12).
-- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `hide` (5), `track` (6).
+- Thief: `sneak` (1), `pick_lock` (2), `backstab` (3), `steal` (4), `hide` (5),
+  `track` (6).
 
 `mib_tba::skills` serves the commands `backstab`, `kick`, `bash`, `rescue`,
-`assist [ally]`, `consider`, `sneak`, `hide`, `pick_lock <direction>` and
-`track <name>` (the trail-direction BFS in `mib_tba::player_cmds`), each
+`assist [ally]`, `consider`, `sneak`, `hide`, `pick_lock <direction>`,
+`track <name>` (the trail-direction BFS in `mib_tba::player_cmds`) and
+`steal <item|gold> <victim>`, each
 parsed from `PlayerInput::RawLine` and gated on the class skill and its minimum
 level. `assist` and `consider` are universal (`do_assist`/`do_consider` have no
 class gate). `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden`

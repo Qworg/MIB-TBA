@@ -14,12 +14,15 @@ use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::content::Sector;
 use mib_stdlib::prelude::{
-    InParty, Item, ItemId, Location, Party, Player, Room, RoomId, Session, SessionState, Wallet,
-    WorldClock, find_item_def, spawn_item_in_room,
+    CarriedBy, InParty, Item, ItemId, Location, Party, Player, Room, RoomId, SaveMirror, Session,
+    SessionState, Wallet, WorldClock, find_item_def, spawn_item_carried_by_entity,
+    spawn_item_in_room,
 };
 use mib_tba::content::{TbaItemDef, TbaItemKind};
-use mib_tba::dg::chardata::TbaCharExtras;
+use mib_tba::dg::chardata::{TbaCharExtras, TbaNpcPurse};
 use mib_tba::items::{effective_value, effective_weight};
+use mib_tba::poison::TbaPoison;
+use mib_tba::practice::TbaPractice;
 use playtest::Play;
 
 fn said(out: &[String], text: &str) -> bool {
@@ -90,6 +93,19 @@ fn second_player(play: &mut Play, room: Entity, name: &str) -> Entity {
             Wallet::new(0),
         ))
         .id()
+}
+
+/// Read the OutputEvent messages of the frame just run, by session.
+fn drain_output(play: &Play) -> Vec<(Entity, String)> {
+    let messages = play.app.world().resource::<Messages<OutputEvent>>();
+    let mut cursor = messages.get_cursor();
+    cursor
+        .read(messages)
+        .filter_map(|event| match &event.payload {
+            OutboundPayload::Text { body, .. } => Some((event.session, body.render_plain())),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -436,4 +452,328 @@ fn hunger_and_thirst_decay_and_drink_restores_them() {
     let extras = play.app.world().get::<TbaCharExtras>(session).unwrap();
     assert!(extras.thirst > 0, "{extras:?}");
     assert!(play.app.world().get::<TbaCharExtras>(session).is_some());
+}
+
+#[test]
+fn save_marks_the_player_bundle_for_the_next_fixed_tick() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .get_mut::<Wallet>(session)
+        .unwrap()
+        .gold = 42;
+    let out = play.send("save");
+    assert!(said(&out, "Saving Aria."), "{out:?}");
+    play.tick(0.1);
+    let account = play.app.world().get::<Player>(session).unwrap().account_id;
+    let id = format!("character:{account}");
+    let mirror = play.app.world().resource::<SaveMirror>();
+    let doc = mirror.docs.get(&id).unwrap_or_else(|| {
+        panic!(
+            "player document {id} not in {:?}",
+            mirror.docs.keys().collect::<Vec<_>>()
+        )
+    });
+    assert_eq!(
+        doc.components
+            .get("Wallet")
+            .and_then(|value| value.get("gold"))
+            .and_then(|value| value.as_u64()),
+        Some(42)
+    );
+}
+
+#[test]
+fn map_draws_the_room_and_its_neighbours() {
+    let mut play = Play::new("Aria");
+    let here = play.spawn_room(65530);
+    let there = play.spawn_room(65531);
+    play.link(here, ExitKey::East, there);
+    play.move_player(here);
+    let out = play.send("map");
+    assert!(said(&out, "tbaMUD Map System"), "{out:?}");
+    assert!(said(&out, "[!]"), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|line| line.contains("[,]") && line.contains("[!]")),
+        "the east room is drawn beside the current room: {out:?}"
+    );
+    let out = play.send("map 2 world");
+    assert!(said(&out, "tbaMUD Map System"), "{out:?}");
+    assert!(said(&out, "! You"), "{out:?}");
+    assert!(said(&play.send("map 2 sideways"), "Usage: map"));
+    // A dark room cannot be mapped without a light.
+    play.app
+        .world_mut()
+        .get_mut::<Room>(here)
+        .unwrap()
+        .tags
+        .insert(mib_stdlib::prelude::RoomTag::Dark);
+    assert!(said(&play.send("map"), "too dark to see the map"));
+}
+
+#[test]
+fn shout_and_holler_follow_the_zone_and_awake_rules() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    let room = play.room_by_key("tba.3001");
+    play.move_player(room);
+    let bob = second_player(&mut play, room, "Bob");
+    let out = play.send("shout hello");
+    assert!(said(&out, "You shout, 'hello'"), "{out:?}");
+    // Bob is in the same room and hears it.
+    let events = drain_output(&play);
+    assert!(
+        events
+            .iter()
+            .any(|(who, line)| *who == bob && line.contains("Aria shouts, 'hello'")),
+        "{events:?}"
+    );
+    let far_room = play.room_by_key("tba.18606");
+    let carol = second_player(&mut play, far_room, "Carol");
+    let mut bob_body = mib_tba::combat::fallback_combatant();
+    bob_body.position = mib_tba::content::Position::Sleeping;
+    play.app.world_mut().entity_mut(bob).insert(bob_body);
+    let out = play.send("shout sleepy");
+    assert!(said(&out, "You shout, 'sleepy'"), "{out:?}");
+    let after_shout = drain_output(&play);
+    assert!(
+        !after_shout
+            .iter()
+            .any(|(who, line)| *who == bob && line.contains("shouts, 'sleepy'")),
+        "a sleeping player does not hear a shout: {after_shout:?}"
+    );
+    assert!(
+        !after_shout
+            .iter()
+            .any(|(who, line)| *who == carol && line.contains("shouts, 'sleepy'")),
+        "another zone does not hear a shout: {after_shout:?}"
+    );
+    let move_before = play
+        .app
+        .world()
+        .get::<mib_tba::combat::TbaCombatant>(session)
+        .unwrap()
+        .move_points;
+    let out = play.send("holler yo");
+    assert!(said(&out, "You holler, 'yo'"), "{out:?}");
+    let after_holler = drain_output(&play);
+    assert!(
+        after_holler
+            .iter()
+            .any(|(who, line)| *who == bob && line.contains("hollers, 'yo'")),
+        "a sleeping player hears a holler: {after_holler:?}"
+    );
+    assert!(
+        after_holler
+            .iter()
+            .any(|(who, line)| *who == carol && line.contains("hollers, 'yo'")),
+        "another zone hears a holler: {after_holler:?}"
+    );
+    let move_after = play
+        .app
+        .world()
+        .get::<mib_tba::combat::TbaCombatant>(session)
+        .unwrap()
+        .move_points;
+    assert_eq!(move_after, move_before - 20);
+    assert!(said(&play.send("shout"), "WHAT???"));
+}
+
+#[test]
+fn steal_moves_a_sleeping_victims_item_and_coins() {
+    let mut play = Play::new_as("Shade", "thief");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .get_mut::<TbaPractice>(session)
+        .unwrap()
+        .skills
+        .insert("steal".into(), 100);
+    let room = play.spawn_room(65530);
+    play.move_player(room);
+    let victim = play.spawn_npc(room, "tba_npc_5");
+    play.tick(0.1);
+    // Put the NPC to sleep so the skill roll cannot fail.
+    play.app
+        .world_mut()
+        .get_mut::<mib_tba::combat::TbaCombatant>(victim)
+        .unwrap()
+        .position = mib_tba::content::Position::Sleeping;
+    let item = {
+        let world = play.app.world_mut();
+        let id = ItemId::from("tba_item_10");
+        let def = find_item_def(world, &id).unwrap();
+        spawn_item_carried_by_entity(world, victim, &id, &def)
+    };
+    let out = play.send("steal waybread tba_npc_5");
+    assert!(said(&out, "Got it!"), "{out:?}");
+    assert_eq!(
+        play.app
+            .world()
+            .get::<CarriedBy>(item)
+            .map(|carried| carried.0),
+        Some(session)
+    );
+    play.app
+        .world_mut()
+        .entity_mut(victim)
+        .insert(TbaNpcPurse { gold: 500, exp: 0 });
+    let out = play.send("steal gold tba_npc_5");
+    assert!(
+        said(&out, "You got") || said(&out, "solitary gold coin"),
+        "{out:?}"
+    );
+    assert_eq!(
+        play.app
+            .world()
+            .get::<TbaNpcPurse>(victim)
+            .map(|purse| purse.gold),
+        Some(500 - play.app.world().get::<Wallet>(session).unwrap().gold as i32)
+    );
+    // A mage does not know how.
+    let mut mage = Play::new_as("Mage", "magic_user");
+    let out = mage.send("steal gold tba_npc_5");
+    assert!(said(&out, "You have no idea how to do that."), "{out:?}");
+}
+
+#[test]
+fn poisoned_food_and_drink_apply_and_tick_the_poison() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .entity_mut(session)
+        .insert(TbaCharExtras {
+            hunger: 0,
+            thirst: 0,
+            ..Default::default()
+        });
+    let room = play.room_by_key("tba.3001");
+    play.move_player(room);
+    edit_item(&mut play, "tba_item_10", |def| def.values = [4, 0, 0, 1]);
+    let bread = real_item(&mut play, room, "tba_item_10");
+    let name = item_name(&play, bread);
+    play.send(&format!("get {name}"));
+    let out = play.send("eat waybread");
+    assert!(said(&out, "Oops, that tasted rather strange!"), "{out:?}");
+    assert_eq!(
+        play.app
+            .world()
+            .get::<TbaPoison>(session)
+            .map(|poison| poison.hours_left),
+        Some(8),
+        "food poison lasts amount * 2 hours"
+    );
+    // Set a low pool so the 2-point poisoned hour is visible past recovery.
+    if let Some(mut body) = play
+        .app
+        .world_mut()
+        .get_mut::<mib_tba::combat::TbaCombatant>(session)
+    {
+        body.hp = 1;
+    }
+    play.app.world_mut().resource_mut::<WorldClock>().now_secs += 3600.0;
+    play.tick(0.1);
+    let after = play
+        .app
+        .world()
+        .get::<mib_tba::combat::TbaCombatant>(session)
+        .unwrap()
+        .hp;
+    assert_eq!(
+        after, 2,
+        "poison quarters recovery (+3), then deals 2: {after}"
+    );
+    assert_eq!(
+        play.app
+            .world()
+            .get::<TbaPoison>(session)
+            .map(|poison| poison.hours_left),
+        Some(7)
+    );
+}
+
+#[test]
+fn detect_and_remove_poison_spells_report_and_cure_it() {
+    let mut play = Play::new_as("Cleric", "cleric");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .get_mut::<mib_tba::combat::TbaProgress>(session)
+        .unwrap()
+        .level = 10;
+    {
+        let mut practice = play
+            .app
+            .world_mut()
+            .get_mut::<TbaPractice>(session)
+            .unwrap();
+        practice.skills.insert("detect_poison".into(), 100);
+        practice.skills.insert("remove_poison".into(), 100);
+    }
+    play.tick(0.1);
+    {
+        let mut body = play
+            .app
+            .world_mut()
+            .get_mut::<mib_tba::combat::TbaCombatant>(session)
+            .unwrap();
+        body.mana = 100;
+        body.max_mana = body.max_mana.max(100);
+    }
+    let out = play.send("cast 'detect poison'");
+    assert!(said(&out, "You feel healthy."), "{out:?}");
+    mib_tba::poison::apply(play.app.world_mut(), session, 3);
+    let out = play.send("cast 'detect poison'");
+    assert!(said(&out, "You can sense poison in your blood."), "{out:?}");
+    let out = play.send("cast 'remove poison'");
+    assert!(
+        said(&out, "A warm feeling runs through your body!"),
+        "{out:?}"
+    );
+    assert!(!mib_tba::poison::poisoned(play.app.world(), session));
+}
+
+#[test]
+fn the_poison_spell_applies_the_poison_affect() {
+    let mut play = Play::new_as("Cleric", "cleric");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .get_mut::<mib_tba::combat::TbaProgress>(session)
+        .unwrap()
+        .level = 14;
+    {
+        let mut practice = play
+            .app
+            .world_mut()
+            .get_mut::<TbaPractice>(session)
+            .unwrap();
+        practice.skills.insert("poison".into(), 100);
+    }
+    play.tick(0.1);
+    let room = play.spawn_room(65530);
+    play.move_player(room);
+    let target = play.spawn_npc(room, "tba_npc_5");
+    play.tick(0.1);
+    let mut last = Vec::new();
+    for _ in 0..20 {
+        if let Some(mut body) = play
+            .app
+            .world_mut()
+            .get_mut::<mib_tba::combat::TbaCombatant>(session)
+        {
+            body.mana = 100;
+        }
+        last = play.send("cast 'poison' tba_npc_5");
+        if mib_tba::poison::poisoned(play.app.world(), target) {
+            break;
+        }
+    }
+    assert!(
+        mib_tba::poison::poisoned(play.app.world(), target),
+        "the spell lands within twenty casts; last output: {last:?}"
+    );
 }

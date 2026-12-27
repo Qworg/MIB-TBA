@@ -307,7 +307,7 @@ have no schema field (they are class rules, not world data), but they are
 are recorded once in the report's `global_drops` (`combat_skill`) so the class
 vocabulary stays traceable, with a reason that names the implementation rather
 than a non-goal: `backstab`, `kick`, `bash`, `rescue`, `assist`, `consider`,
-and `track` (the non-combat skill with the same vocabulary). The per-class
+and `track`/`steal` (the non-combat skills with the same vocabulary). The per-class
 minimum levels live in `tba.classes.skill_levels`.
 
 ### 3.3 Items

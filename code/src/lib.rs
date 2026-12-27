@@ -36,9 +36,11 @@ pub mod equipment;
 pub mod items;
 pub mod lockpick;
 pub mod mail;
+pub mod map;
 pub mod module;
 pub mod petshop;
 pub mod player_cmds;
+pub mod poison;
 pub mod practice;
 pub mod rent;
 pub mod shops;
@@ -97,6 +99,7 @@ pub mod prelude {
         tick_item_timers,
     };
     pub use crate::module::{MODULE_NAME, TbaContent, TbaModule, TbaPlugin};
+    pub use crate::poison::{TbaPoison, apply as apply_poison, cure as cure_poison, poisoned};
     pub use crate::shops::{ShopCommand, handle_shop_commands, parse_shop_line};
     pub use crate::skills::{
         SkillCommand, backstab_mult, consider_message, handle_skill_commands, parse_skill_line,

@@ -238,6 +238,7 @@ impl Plugin for TbaPlugin {
         crate::lockpick::register(app);
         app.init_resource::<crate::body::RecoveryTicker>();
         app.init_resource::<crate::conditions::ConditionsTicker>();
+        app.init_resource::<crate::player_cmds::SaveFlushRequested>();
         app.init_resource::<ScoreContributors>();
         app.world_mut()
             .resource_mut::<ScoreContributors>()
@@ -273,6 +274,8 @@ impl Plugin for TbaPlugin {
             registry.register::<crate::practice::TbaPractice>("TbaPractice", DocKind::Player);
             registry.register::<TbaEquipmentSave>("TbaEquipment", DocKind::Player);
             registry.register::<crate::spells::TbaBuffs>("TbaBuffs", DocKind::Player);
+            // `AFF_POISON`, counted down in MUD hours by `conditions`.
+            registry.register::<crate::poison::TbaPoison>("TbaPoison", DocKind::Player);
             // Quest variables (`remote`/`global`) survive reconnect in the
             // player's character bundle.
             registry.register::<TbaTriggerVars>("TbaTriggerVars", DocKind::Player);
@@ -523,6 +526,10 @@ impl Plugin for TbaPlugin {
         // maintains it on every `Location` change), so there is no index pass
         // to order against. Ordered before the save pipeline so a timer that
         // changed this tick is persisted with the tick that changed it.
+        app.add_systems(
+            FixedUpdate,
+            crate::player_cmds::flush_requested_save.after(mib_stdlib::prelude::SaveSet),
+        );
         app.add_systems(
             FixedUpdate,
             (

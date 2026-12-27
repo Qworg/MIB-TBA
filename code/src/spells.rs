@@ -774,6 +774,7 @@ pub fn handle_cast_command(
     ),
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
+    poisoned: Query<&'static crate::poison::TbaPoison>,
     context: CastContext<'_, '_>,
 ) {
     // The views are this system's own access. The free functions below keep
@@ -912,6 +913,7 @@ pub fn handle_cast_command(
                 &mut defeated,
                 &mut npc_defeated,
                 &mut damage_events,
+                &poisoned,
             );
         }
 
@@ -968,6 +970,7 @@ fn apply_spell_to_target(
     defeated: &mut MessageWriter<PlayerDefeated>,
     npc_defeated: &mut MessageWriter<NpcDefeated>,
     damage_events: &mut MessageWriter<TbaDamage>,
+    poisoned_query: &Query<&'static crate::poison::TbaPoison>,
 ) {
     let Cast {
         content,
@@ -1129,7 +1132,15 @@ fn apply_spell_to_target(
             let Some(affect) = &spell.affect else {
                 return;
             };
-            let rounds = affect_rounds(spell, caster_level);
+            let poison_spell = spell_id.as_str() == "poison";
+            // Circle's combat rounds are 3 s and its MUD hour is 75 s: an
+            // affect whose source duration is in hours (`poison` = level) lasts
+            // 25 rounds per hour in the round-ticked buff list.
+            let rounds = if poison_spell {
+                affect_rounds(spell, caster_level).saturating_mul(25)
+            } else {
+                affect_rounds(spell, caster_level)
+            };
             add_buff(
                 target,
                 affect.clone(),
@@ -1138,7 +1149,26 @@ fn apply_spell_to_target(
                 buffs,
                 commands,
             );
-            if spell.kind == SpellKind::Debuff {
+            if poison_spell {
+                let hours = spell.duration.saturating_add(
+                    u32::try_from(spell.duration_bonus.bonus(caster_level)).unwrap_or(0),
+                );
+                let target_entity = target;
+                commands.queue(move |world: &mut World| {
+                    crate::poison::apply(world, target_entity, hours);
+                });
+                if target != session {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("{target_name} gets violently ill!"),
+                    );
+                }
+                if resolved.is_player {
+                    output.write(text(target, "You feel very sick."));
+                }
+            } else if spell.kind == SpellKind::Debuff {
                 if target != session {
                     tell_caster(
                         output,
@@ -1165,6 +1195,31 @@ fn apply_spell_to_target(
             }
         }
         SpellKind::Detect => {
+            if spell_id.as_str() == "detect_poison" {
+                let target_is_poisoned = poisoned_query.get(target).is_ok();
+                if target == session {
+                    if target_is_poisoned {
+                        output.write(text(target, "You can sense poison in your blood."));
+                    } else {
+                        output.write(text(target, "You feel healthy."));
+                    }
+                } else if target_is_poisoned {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("You sense that {target_name} is poisoned."),
+                    );
+                } else {
+                    tell_caster(
+                        output,
+                        caster_hears,
+                        session,
+                        format!("You sense that {target_name} is healthy."),
+                    );
+                }
+                return;
+            }
             tell_caster(
                 output,
                 caster_hears,
@@ -1191,8 +1246,30 @@ fn apply_spell_to_target(
             let Some(cured) = spell.cures.clone() else {
                 return;
             };
-            let removed = remove_affect(target, &cured, buffs);
-            if removed {
+            let mut removed = remove_affect(target, &cured, buffs);
+            if cured.as_str() == "poison" {
+                if poisoned_query.get(target).is_ok() {
+                    let target_entity = target;
+                    commands.queue(move |world: &mut World| {
+                        crate::poison::cure(world, target_entity);
+                    });
+                    removed = true;
+                }
+                if removed {
+                    output.write(text(target, "A warm feeling runs through your body!"));
+                    if let Some(room) = room {
+                        broadcast(
+                            players,
+                            room,
+                            target,
+                            output,
+                            &format!("{target_name} looks better."),
+                        );
+                    }
+                } else if resolved.is_player {
+                    output.write(text(target, "Nothing seems to happen."));
+                }
+            } else if removed {
                 output.write(text(target, format!("You feel the {cured} leave you.")));
             }
         }
@@ -1450,6 +1527,7 @@ pub fn cast_spell_at_level(
         MessageWriter<'w, NpcDefeated>,
         MessageWriter<'w, TbaDamage>,
         Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
+        Query<'w, 's, &'static crate::poison::TbaPoison>,
     );
 
     world.init_resource::<TbaRng>();
@@ -1474,6 +1552,7 @@ pub fn cast_spell_at_level(
             mut npc_defeated,
             mut damage_events,
             purses,
+            poisoned,
         )) = state.get_mut(world)
         else {
             return false;
@@ -1561,6 +1640,7 @@ pub fn cast_spell_at_level(
                 &mut defeated,
                 &mut npc_defeated,
                 &mut damage_events,
+                &poisoned,
             );
         }
         true

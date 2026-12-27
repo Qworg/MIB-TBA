@@ -1,7 +1,7 @@
 //! The player commands Circle has that the engine's fixed grammar does not:
 //! `gold`, `where`, `scan`, `levels`, `title`, `split`, `report`, `order`,
-//! `enter`, `leave`, `reply` and `track`, plus the last-tell record `reply`
-//! needs.
+//! `enter`, `leave`, `reply`, `track`, `steal`, `save`, `shout` and `holler`,
+//! plus the last-tell record `reply` needs.
 //!
 //! Each is ported from its `ACMD` routine in tbaMUD: `do_gold`, `do_where`,
 //! `do_scan`, `do_levels`, `do_title`, `do_split`, `do_report`, `do_order`
@@ -18,28 +18,63 @@
 use std::collections::{HashSet, VecDeque};
 
 use bevy::ecs::message::MessageCursor;
+use bevy::prelude::DetectChangesMut;
+use dg_vm::dispatch::{give_otrigger, receive_mtrigger};
 use mib_core::prelude::*;
 use mib_protocol::prelude::ExitKey;
 use mib_stdlib::content::{ItemTag, Sector};
 use mib_stdlib::prelude::{
     CarriedBy, Concealment, Doors, Exits, InParty, Item, Location, Npc, NpcKey, Party, Perceiver,
-    Perception, Player, Room, RoomState, RoomTag, Session, SessionState, Wallet, perceive,
+    Perception, Player, Room, RoomSaveId, RoomState, RoomTag, SaveWriter, Session, SessionState,
+    Wallet, perceive,
 };
 
+use crate::carry;
 use crate::combat::{TbaCombatant, TbaProgress, TbaRng};
-use crate::content::ItemAffectFlag;
-use crate::dg::chardata::{TbaCharExtras, TbaDgAffects};
+use crate::content::{ItemAffectFlag, Position};
+use crate::dg::chardata::{TbaActFlags, TbaCharExtras, TbaDgAffects, TbaNpcPurse};
 use crate::dg::host::exit_key;
 use crate::dg::intake::commands::{claim_id, is_claimed, playing_commands};
+use crate::dg::intake::items::common::{names_thing, one_argument};
 use crate::dg::mobcmd;
-use crate::dg::out::send_to_char;
+use crate::dg::out::{send_to_char, send_to_room};
 use crate::dg::with_host;
+use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::practice::TbaPractice;
 
 /// The last player a character told (`GET_LAST_TELL`), for `reply`.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct TbaLastTell(pub Entity);
+
+/// Set by `save`; the fixed-tick system after `SaveSet` flushes the writer.
+#[derive(Resource, Debug, Default)]
+pub struct SaveFlushRequested(pub bool);
+
+/// `FixedUpdate`, after the save pipeline: when `save` asked for it, flush the
+/// coalescing writer so the document drained this tick reaches the database
+/// now rather than at the next save interval.
+pub fn flush_requested_save(
+    writer: Option<Res<SaveWriter>>,
+    mut requested: ResMut<SaveFlushRequested>,
+) {
+    if !requested.0 {
+        return;
+    }
+    requested.0 = false;
+    let Some(writer) = writer else {
+        return;
+    };
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let writer = writer.clone();
+    handle.spawn(async move {
+        if let Err(error) = writer.0.flush().await {
+            tracing::warn!(%error, "save command flush failed");
+        }
+    });
+}
 
 /// `LVL_IMMORT`.
 const LVL_IMMORT: u32 = 31;
@@ -107,6 +142,11 @@ pub fn handle_player_commands(
             "leave" if rest.is_empty() => cmd_leave(world, session),
             "reply" => cmd_reply(world, session, rest),
             "track" => cmd_track(world, session, rest),
+            "save" => cmd_save(world, session),
+            "map" => crate::map::do_map(world, session, rest),
+            "shout" => cmd_gen_comm(world, session, rest, true),
+            "holler" => cmd_gen_comm(world, session, rest, false),
+            "steal" => cmd_steal(world, session, rest),
             _ => false,
         };
         if handled {
@@ -1288,6 +1328,577 @@ fn first_step(world: &World, from: Entity, to: Entity) -> Option<usize> {
 fn exit_destination(world: &World, room: Entity, key: ExitKey) -> Option<Entity> {
     let exits = world.get::<Exits>(room)?;
     exits.map.get(&key).copied()
+}
+
+/// `do_save`: report the save and make the player bundle dirty at the next
+/// fixed tick's `SaveSet`, which serializes every registered component of the
+/// player (so a later flush writes the latest state even if nothing else
+/// changed this frame).
+fn cmd_save(world: &mut World, session: Entity) -> bool {
+    if world.get::<Player>(session).is_none() {
+        return false;
+    }
+    let name = name_of(world, session);
+    send_to_char(world, session, &format!("Saving {name}."));
+    if let Some(room) = room_of(world, session)
+        && let Some(key) = world.get::<Room>(room).map(|room| room.key.clone())
+    {
+        world.entity_mut(session).insert(RoomSaveId(key));
+    }
+    if let Some(mut progress) = world.get_mut::<TbaProgress>(session) {
+        progress.set_changed();
+    } else if let Some(mut body) = world.get_mut::<TbaCombatant>(session) {
+        body.set_changed();
+    } else if let Some(mut extras) = world.get_mut::<TbaCharExtras>(session) {
+        extras.set_changed();
+    } else {
+        return true;
+    }
+    if let Some(mut requested) = world.get_resource_mut::<SaveFlushRequested>() {
+        requested.0 = true;
+    }
+    true
+}
+
+/// Whether `entity` has a player act flag (`PLR_*`).
+fn player_act_flag(world: &World, entity: Entity, bit: u32) -> bool {
+    world
+        .get::<TbaActFlags>(entity)
+        .is_some_and(|flags| flags.set.contains(&bit) && !flags.cleared.contains(&bit))
+}
+
+/// `PLR_NOSHOUT`.
+const PLR_NOSHOUT: u32 = 8;
+
+/// `do_gen_comm` for the player `shout` and `holler` commands
+/// (`act.comm.c:364`). `shout` reaches awake players in the same zone;
+/// `holler` reaches every player and costs movement.
+fn cmd_gen_comm(world: &mut World, session: Entity, arg: &str, shout: bool) -> bool {
+    if world.get::<Player>(session).is_none() {
+        return false;
+    }
+    let verb = if shout { "shout" } else { "holler" };
+    if player_act_flag(world, session, PLR_NOSHOUT) {
+        send_to_char(world, session, &format!("You cannot {verb}!!"));
+        return true;
+    }
+    let Some(room) = room_of(world, session) else {
+        return false;
+    };
+    if room_is_soundproof(world, room) {
+        send_to_char(world, session, "The walls seem to absorb your words.");
+        return true;
+    }
+    let level = world
+        .get::<TbaProgress>(session)
+        .map_or(1, |progress| progress.level);
+    if level < 1 {
+        send_to_char(
+            world,
+            session,
+            &format!("You must be at least 1 before you can {verb}."),
+        );
+        return true;
+    }
+    let text = arg.trim();
+    if text.is_empty() {
+        send_to_char(
+            world,
+            session,
+            &format!("Yes, {verb}, fine, {verb} we must, but WHAT???"),
+        );
+        return true;
+    }
+    if !shout {
+        let move_points = world
+            .get::<TbaCombatant>(session)
+            .map_or(0, |body| body.move_points);
+        if move_points < 20 {
+            send_to_char(world, session, "You're too exhausted to holler.");
+            return true;
+        }
+        if let Some(mut body) = world.get_mut::<TbaCombatant>(session) {
+            body.move_points = body.move_points.saturating_sub(20);
+        }
+    }
+    send_to_char(world, session, &format!("You {verb}, '{text}'"));
+    let actor_name = name_of(world, session);
+    let sender_zone = zone_of_room(world, room).0;
+    let line = format!("{actor_name} {verb}s, '{text}'");
+    let all: Vec<Entity> = world
+        .query_filtered::<Entity, With<Player>>()
+        .iter(world)
+        .collect();
+    for listener in all {
+        if listener == session {
+            continue;
+        }
+        let playing = world
+            .get::<Session>(listener)
+            .is_some_and(|session| session.state == SessionState::Playing);
+        if !playing {
+            continue;
+        }
+        let Some(listener_room) = room_of(world, listener) else {
+            continue;
+        };
+        if room_is_soundproof(world, listener_room) {
+            continue;
+        }
+        if shout {
+            let same_zone = zone_of_room(world, listener_room).0 == sender_zone;
+            let awake = world
+                .get::<TbaCombatant>(listener)
+                .is_none_or(|body| body.position > Position::Sleeping);
+            if !same_zone || !awake {
+                continue;
+            }
+        }
+        send_to_char(world, listener, &line);
+    }
+    true
+}
+
+/// Whether `room` has the `soundproof` effective tag.
+fn room_is_soundproof(world: &World, room: Entity) -> bool {
+    let Some(data) = world.get::<Room>(room) else {
+        return false;
+    };
+    match world.get::<RoomState>(room) {
+        Some(state) => data.effective_flags(state).contains(&RoomTag::Soundproof),
+        None => data.tags.contains(&RoomTag::Soundproof),
+    }
+}
+
+/// `dex_app_skill[dex].p_pocket` (`constants.c:643-670`).
+fn dex_pocket(dex: i32) -> i32 {
+    const P_POCKET: [i32; 26] = [
+        -99, -90, -80, -70, -60, -50, -40, -30, -20, -15, -10, -5, 0, 0, 0, 0, 0, 5, 10, 15, 15,
+        20, 20, 25, 25, 25,
+    ];
+    P_POCKET[dex.clamp(0, 25) as usize]
+}
+
+/// The player's `SKILL_STEAL` percentage, or 0 when untrained.
+fn steal_percent(world: &World, session: Entity) -> i32 {
+    world
+        .get::<TbaPractice>(session)
+        .map_or(100, |practice| practice.percent("steal"))
+}
+
+/// `do_steal` (`act.other.c:148`).
+fn cmd_steal(world: &mut World, session: Entity, arg: &str) -> bool {
+    if world.get::<Player>(session).is_none() {
+        return false;
+    }
+    let Some(progress) = world.get::<TbaProgress>(session).cloned() else {
+        return false;
+    };
+    let content = world
+        .get_resource::<TbaContent>()
+        .cloned()
+        .unwrap_or_default();
+    if let Some(message) = crate::skills::skill_gate(
+        &content,
+        &progress,
+        world.get::<TbaPractice>(session),
+        "steal",
+        "You have no idea how to do that.",
+    ) {
+        send_to_char(world, session, &message);
+        return true;
+    }
+    let skill = steal_percent(world, session);
+    if skill <= 0 {
+        send_to_char(world, session, "You have no idea how to do that.");
+        return true;
+    }
+    let Some(room) = room_of(world, session) else {
+        return false;
+    };
+    if room_is_peaceful_local(world, room) {
+        send_to_char(
+            world,
+            session,
+            "This room just has such a peaceful, easy feeling...",
+        );
+        return true;
+    }
+    let (mut what, rest) = one_argument(arg);
+    let _ = what;
+    what = what.to_lowercase();
+    let (victim_name, _) = one_argument(rest);
+    if what.is_empty() || victim_name.is_empty() {
+        send_to_char(world, session, "Steal what from who?");
+        return true;
+    }
+    let Some(victim) = find_room_character(world, session, room, &victim_name) else {
+        send_to_char(world, session, "Steal what from who?");
+        return true;
+    };
+    if victim == session {
+        send_to_char(world, session, "Come on now, that's rather stupid!");
+        return true;
+    }
+    if world.get::<Player>(victim).is_some() {
+        // CONFIG_PT_SETTING = CONFIG_PT_OFF (0) by default in tbaMUD.
+        send_to_char(world, session, "Stealing from players is not allowed.");
+        return true;
+    }
+    let victim_position = character_position(world, victim);
+    let victim_awake = victim_position > Position::Sleeping;
+    let victim_level = world
+        .get::<TbaProgress>(victim)
+        .map(|p| p.level)
+        .or_else(|| {
+            world
+                .get::<NpcKey>(victim)
+                .and_then(|key| content.npc_stats.get(&key.0).map(|stats| stats.level))
+        })
+        .unwrap_or(1);
+    let victim_is_shopkeeper = world
+        .get::<NpcKey>(victim)
+        .is_some_and(|key| content.shops.contains_key(&key.0));
+    let dex = world
+        .get::<TbaCombatant>(session)
+        .map_or(13, |body| body.attributes.dexterity);
+    let mut percent = {
+        let mut rng = world.get_resource_or_insert_with(TbaRng::default);
+        rng.range(1, 101)
+    } - dex_pocket(dex);
+    if victim_position < Position::Sleeping {
+        percent = -1;
+    }
+    if !victim_awake {
+        percent -= 50;
+    }
+    if victim_level >= 31 || victim_is_shopkeeper {
+        percent = 101;
+    }
+    let is_gold = what == "coins" || what == "gold";
+    let mut ohoh = false;
+    let mut caught_gold = false;
+    if !is_gold {
+        let carrying = carry::carried_items(world, victim);
+        let carried = carrying.iter().copied().find(|item| {
+            let name = world
+                .get::<Item>(*item)
+                .map(|i| i.name.clone())
+                .unwrap_or_default();
+            let keywords = crate::items::effective_keywords(world, *item);
+            names_thing(&what, &name, &keywords)
+        });
+        if let Some(item) = carried {
+            let weight = crate::items::effective_weight(world, item).max(0);
+            percent += weight;
+            if percent > skill {
+                ohoh = true;
+                send_to_char(world, session, "Oops..");
+                let actor = name_of(world, session);
+                let victim_entity_name = name_of(world, victim);
+                send_to_char(
+                    world,
+                    victim,
+                    &format!("{actor} tried to steal something from you!"),
+                );
+                send_to_room(
+                    world,
+                    room,
+                    &format!("{actor} tries to steal something from {victim_entity_name}."),
+                    &[session, victim],
+                );
+            } else {
+                let count = carry::carried_count(world, session);
+                let max_count = carry::max_count(world, session);
+                if count + 1 >= max_count {
+                    send_to_char(world, session, "You cannot carry that much.");
+                    return true;
+                }
+                let weight_now = carry::carried_weight(world, session);
+                let max_weight = carry::max_weight(world, session);
+                if weight_now.saturating_add(weight) >= max_weight {
+                    send_to_char(world, session, "You cannot carry that much.");
+                    return true;
+                }
+                let ok = with_host(world, |host| {
+                    let (Some(obj), Some(ch), Some(vict)) =
+                        (host.uid(item), host.uid(session), host.uid(victim))
+                    else {
+                        return false;
+                    };
+                    if give_otrigger(host, obj, vict, ch) == 0 {
+                        return false;
+                    }
+                    if receive_mtrigger(host, ch, vict, obj) == 0 {
+                        return false;
+                    }
+                    let Some(entity) = host.entity(obj) else {
+                        return false;
+                    };
+                    if host.world.get::<CarriedBy>(entity).map(|c| c.0) != Some(victim) {
+                        return false;
+                    }
+                    crate::dg::mobcmd::world::obj_to_char(host, entity, session);
+                    true
+                });
+                if !ok {
+                    send_to_char(world, session, "Impossible!");
+                    return true;
+                }
+                send_to_char(world, session, "Got it!");
+            }
+        } else {
+            // Equipment: only while the victim is stunned or worse.
+            let found = world.get::<TbaEquipment>(victim).and_then(|equipment| {
+                let mut slots: Vec<_> = equipment
+                    .slots
+                    .iter()
+                    .map(|(slot, item)| (*slot, *item))
+                    .collect();
+                slots.sort_by_key(|(slot, _)| crate::dg::host::wear_position(*slot));
+                slots.into_iter().find(|(_, item)| {
+                    let name = world
+                        .get::<Item>(*item)
+                        .map(|i| i.name.clone())
+                        .unwrap_or_default();
+                    let keywords = crate::items::effective_keywords(world, *item);
+                    names_thing(&what, &name, &keywords)
+                })
+            });
+            let Some((slot, item)) = found else {
+                send_to_char(world, session, "They haven't got that item.");
+                return true;
+            };
+            if victim_position > Position::Stunned {
+                send_to_char(world, session, "Steal the equipment now?  Impossible!");
+                return true;
+            }
+            let ok = with_host(world, |host| {
+                let (Some(obj), Some(ch), Some(vict)) =
+                    (host.uid(item), host.uid(session), host.uid(victim))
+                else {
+                    return false;
+                };
+                if give_otrigger(host, obj, vict, ch) == 0 {
+                    return false;
+                }
+                if receive_mtrigger(host, ch, vict, obj) == 0 {
+                    return false;
+                }
+                let Some(entity) = host.entity(obj) else {
+                    return false;
+                };
+                if host
+                    .world
+                    .get::<TbaEquipment>(victim)
+                    .and_then(|equipment| equipment.worn(slot))
+                    != Some(entity)
+                {
+                    return false;
+                }
+                crate::dg::mobcmd::world::obj_to_char(host, entity, session);
+                true
+            });
+            if !ok {
+                send_to_char(world, session, "Impossible!");
+                return true;
+            }
+            let actor = name_of(world, session);
+            let item_name = world
+                .get::<Item>(item)
+                .map(|i| i.name.clone())
+                .unwrap_or_default();
+            let victim_name_now = name_of(world, victim);
+            send_to_char(
+                world,
+                session,
+                &format!("You unequip {item_name} and steal it."),
+            );
+            send_to_room(
+                world,
+                room,
+                &format!("{actor} steals {item_name} from {victim_name_now}."),
+                &[session, victim],
+            );
+        }
+    } else if victim_awake && percent > skill {
+        ohoh = true;
+        caught_gold = true;
+        send_to_char(world, session, "Oops..");
+        let actor = name_of(world, session);
+        let victim_name_now = name_of(world, victim);
+        send_to_char(
+            world,
+            victim,
+            &format!("You discover that {actor} has their hands in your wallet."),
+        );
+        send_to_room(
+            world,
+            room,
+            &format!("{actor} tries to steal gold from {victim_name_now}."),
+            &[session, victim],
+        );
+    } else {
+        let victim_gold = gold_of(world, victim) as i64;
+        let share = {
+            let mut rng = world.get_resource_or_insert_with(TbaRng::default);
+            rng.range(1, 10) as i64
+        };
+        let amount = (victim_gold * share / 100).min(1782);
+        if amount > 0 {
+            set_gold(world, victim, victim_gold.saturating_sub(amount));
+            let mine = gold_of(world, session) as i64;
+            set_gold(world, session, mine.saturating_add(amount));
+            if amount > 1 {
+                send_to_char(
+                    world,
+                    session,
+                    &format!("Bingo!  You got {amount} gold coins."),
+                );
+            } else {
+                send_to_char(world, session, "You manage to swipe a solitary gold coin.");
+            }
+        } else {
+            send_to_char(world, session, "You couldn't get any gold...");
+        }
+    }
+    if ohoh && world.get::<Npc>(victim).is_some() && victim_awake {
+        start_steal_fight(world, session, victim);
+    }
+    let _ = caught_gold;
+    true
+}
+
+fn room_is_peaceful_local(world: &World, room: Entity) -> bool {
+    let Some(data) = world.get::<Room>(room) else {
+        return false;
+    };
+    match world.get::<RoomState>(room) {
+        Some(state) => data.effective_flags(state).contains(&RoomTag::Peaceful),
+        None => data.tags.contains(&RoomTag::Peaceful),
+    }
+}
+
+fn character_position(world: &World, entity: Entity) -> Position {
+    if let Some(body) = world.get::<TbaCombatant>(entity) {
+        return body.position;
+    }
+    world
+        .get::<NpcKey>(entity)
+        .and_then(|key| {
+            world
+                .get_resource::<TbaContent>()?
+                .npc_stats
+                .get(&key.0)
+                .map(|stats| stats.default_position)
+        })
+        .unwrap_or(Position::Standing)
+}
+
+/// `get_char_vis(ch, name, FIND_CHAR_ROOM)`: the first visible character in
+/// the room other than the actor matching `needle`.
+fn find_room_character(
+    world: &mut World,
+    viewer: Entity,
+    room: Entity,
+    needle: &str,
+) -> Option<Entity> {
+    let candidates: Vec<(Entity, String)> = {
+        let mut query = world.query::<(Entity, &Npc, &Location)>();
+        let npcs = query
+            .iter(world)
+            .filter(|(_, _, location)| location.room == room)
+            .map(|(entity, npc, _)| (entity, npc.name.clone()))
+            .collect::<Vec<_>>();
+        let mut players_query = world.query::<(Entity, &Player, &Location)>();
+        let players = players_query
+            .iter(world)
+            .filter(|(_, _, location)| location.room == room)
+            .map(|(entity, player, _)| (entity, player.name.clone()))
+            .collect::<Vec<_>>();
+        players.into_iter().chain(npcs).collect()
+    };
+    for (entity, name) in candidates {
+        if entity == viewer {
+            continue;
+        }
+        if name_matches_simple(needle, &name) && can_see(world, viewer, entity) {
+            return Some(entity);
+        }
+    }
+    None
+}
+
+/// The victim's purse (`GET_GOLD`) for a player or an NPC.
+fn gold_of(world: &World, entity: Entity) -> u32 {
+    if world.get::<Player>(entity).is_some() {
+        return world
+            .get::<Wallet>(entity)
+            .map_or(0, |wallet| u32::try_from(wallet.gold).unwrap_or(u32::MAX));
+    }
+    if let Some(purse) = world.get::<TbaNpcPurse>(entity) {
+        return u32::try_from(purse.gold.max(0)).unwrap_or(0);
+    }
+    world
+        .get::<NpcKey>(entity)
+        .and_then(|key| {
+            world
+                .get_resource::<TbaContent>()?
+                .npc_stats
+                .get(&key.0)
+                .map(|stats| stats.gold)
+        })
+        .unwrap_or(0)
+}
+
+fn set_gold(world: &mut World, entity: Entity, amount: i64) {
+    let amount = amount.max(0);
+    if world.get::<Player>(entity).is_some() {
+        let gold = u64::try_from(amount).unwrap_or(u64::MAX);
+        if let Some(mut wallet) = world.get_mut::<Wallet>(entity) {
+            wallet.gold = gold;
+        } else {
+            world.entity_mut(entity).insert(Wallet::new(gold));
+        }
+        return;
+    }
+    let exp = world
+        .get::<NpcKey>(entity)
+        .and_then(|key| {
+            world
+                .get_resource::<TbaContent>()?
+                .npc_stats
+                .get(&key.0)
+                .map(|stats| i32::try_from(stats.experience).unwrap_or(i32::MAX))
+        })
+        .unwrap_or(0);
+    let gold = i32::try_from(amount).unwrap_or(i32::MAX);
+    if let Some(mut purse) = world.get_mut::<TbaNpcPurse>(entity) {
+        purse.gold = gold;
+    } else {
+        world.entity_mut(entity).insert(TbaNpcPurse { gold, exp });
+    }
+}
+
+/// The NPC victim turns on a caught thief (`hit(vict, ch)`).
+fn start_steal_fight(world: &mut World, thief: Entity, victim: Entity) {
+    if let Some(mut body) = world.get_mut::<TbaCombatant>(victim)
+        && body.position > Position::Stunned
+        && body.target.is_none()
+    {
+        body.target = Some(thief);
+        body.position = Position::Fighting;
+    }
+    if let Some(mut body) = world.get_mut::<TbaCombatant>(thief)
+        && body.position > Position::Stunned
+        && body.target.is_none()
+    {
+        body.target = Some(victim);
+        body.position = Position::Fighting;
+    }
+    if let Some(mut memory) = world.get_mut::<crate::combat::TbaAttackerMemory>(victim) {
+        memory.0.insert(thief);
+    }
 }
 
 /// The pack's case-insensitive name match, mirroring `isname`-lite used by

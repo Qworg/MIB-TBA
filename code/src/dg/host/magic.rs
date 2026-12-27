@@ -799,7 +799,7 @@ impl MagicHost for EcsHost<'_> {
                 "the pack has no spell that alters an object",
             );
         }
-        let sight = matches!(info.id, "detect_invis" | "sense_life");
+        let sight = matches!(info.id, "detect_invis" | "sense_life" | "detect_poison");
         if kind == SpellKind::Utility || (kind == SpellKind::Detect && !sight) {
             self.unsupported(
                 "magic_spell_inert",

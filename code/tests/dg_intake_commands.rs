@@ -1300,6 +1300,7 @@ fn put_online(app: &mut App, who: Entity, room: Entity) {
             name: "Alice".to_owned(),
             room,
             account_id: 7,
+            concealment: Default::default(),
         },
     );
 }

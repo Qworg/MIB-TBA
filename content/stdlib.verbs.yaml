@@ -89,6 +89,15 @@ verbs:
   track:
     description: Follow a trail toward someone in the world.
     effects: []
+  map:
+    description: Draw an ASCII map of your surroundings.
+    effects: []
+  save:
+    description: Save your character.
+    effects: []
+  steal:
+    description: Try to steal an item or coins from someone.
+    effects: []
   time:
     description: Report the in-world time.
     effects: []
@@ -194,15 +203,11 @@ verbs:
       - type: delegate_default
         to_command: channel grats
   shout:
-    description: Shout to the whole realm.
-    effects:
-      - type: delegate_default
-        to_command: channel shout
+    description: Shout to awake players in your zone.
+    effects: []
   holler:
-    description: Shout to the whole realm.
-    effects:
-      - type: delegate_default
-        to_command: channel shout
+    description: Holler to everyone, at a cost in movement.
+    effects: []
   whisper:
     description: Speak privately to a player.
     effects:

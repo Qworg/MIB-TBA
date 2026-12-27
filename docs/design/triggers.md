@@ -641,7 +641,7 @@ The full set the host reports (from `code/src/dg/host/*`, `code/src/dg/intake/*`
 | character | `char_sex` / `char_set_sex`, `char_weight`, `char_str_add` / `char_set_str_add`, `char_wait_state` / `char_set_wait_state`, `char_pref_flags`, `char_act_flag_inert`, `char_quest_completed`, `char_set_class`, `char_set_level_npc`, `char_npc_no_combat_state`, `char_set_stat_no_combat_state`, `char_update_pos_dead` |
 | object | `obj.alias`, `obj.cost.effect`, `obj.rent.effect`, `obj.apply.effect` |
 | magic | `magic_spell_not_carried`, `magic_obj_target`, `magic_alter_objs`, `magic_spell_inert`, `magic_affect_apply`, `magic_affect_bit` |
-| world / items | `mhunt`, `mtransform.stats`, `exit.description`, `put_curse_container`, `food_poison`, `drink_poison`, `quaff_wait_state`, `magic_item_wait_state`, `death_cry`, `reset_wear_otrigger` |
+| world / items | `mhunt`, `mtransform.stats`, `exit.description`, `put_curse_container`, `quaff_wait_state`, `magic_item_wait_state`, `death_cry`, `reset_wear_otrigger` |
 | NPC interpreter | `mobcmd.aff_flying`, `mobcmd.aff_waterwalk`, `mobcmd.indoors`, `mobcmd.container_closed`, `mobcmd.container_door`, `mobcmd.gemote`, `mobcmd.force_player`, and `mobcmd.<command>` for every `cmd_info[]` row whose handler is `Unmodelled` |
 
 A write/read pair (`char_str_add` / `char_set_str_add`, `char_sex` /

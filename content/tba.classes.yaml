@@ -36,7 +36,7 @@ classes:
     # class.c advance_level: rand_number(7, 13).
     hp_dice: 1d7+6
     prime_attribute: dex
-    granted_skills: [sneak, hide, pick_lock, backstab, track]
+    granted_skills: [sneak, hide, pick_lock, steal, backstab, track]
     # class.c: level_exp(CLASS_THIEF, level).
     xp_table: [0, 1, 1250, 2500, 5000, 10000, 20000, 40000, 70000, 110000,
                160000, 220000, 440000, 660000, 880000, 1100000, 1500000,
@@ -90,8 +90,8 @@ classes:
 
 # CircleMUD `init_spell_levels()` for skills (`src/class.c:1652-1664`): the
 # minimum level a class may use each skill. The thieves learn sneak (1),
-# pick lock (2), backstab (3), hide (5) and track (6); the warriors learn kick
-# (1), rescue (3), track (9) and bash (12).
+# pick lock (2), backstab (3), steal (4), hide (5) and track (6); the warriors
+# learn kick (1), rescue (3), track (9) and bash (12).
 skill_levels:
   warrior:
     kick: 1
@@ -102,5 +102,6 @@ skill_levels:
     sneak: 1
     pick_lock: 2
     backstab: 3
+    steal: 4
     hide: 5
     track: 6

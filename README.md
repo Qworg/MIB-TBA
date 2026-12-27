@@ -79,8 +79,8 @@ class skills, `cast`, shops (`list`/`buy`/`sell`/`value`), banks
 (`balance`/`deposit`/`withdraw`), `offer`/`rent`, quests
 (`quests`/`accept`/`turnin`), chat (`say`/`tell`/`reply`/`gossip`/`shout`/
 `whisper`), and the player information commands (`score`, `inventory`,
-`equipment`, `gold`, `where`, `scan`, `levels`, `title`, `split`, `report`,
-`track`, `enter`/`leave`, `time`).
+`equipment`, `gold`, `where`, `scan`, `map`, `levels`, `title`, `split`,
+`report`, `track`, `steal`, `enter`/`leave`, `save`, `time`).
 
 ## Status
 

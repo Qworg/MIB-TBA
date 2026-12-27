@@ -2091,7 +2091,7 @@ fn a_player_hit_by_a_script_debuff_is_told() {
         .is_some_and(|buffs| !buffs.buffs.is_empty());
     assert!(landed, "sixty casts land at least once");
     let text = output(&mut app).join("\n");
-    assert!(text.contains("You are afflicted by"), "{text}");
+    assert!(text.contains("You feel very sick."), "{text}");
 }
 
 #[test]

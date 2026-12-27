@@ -123,14 +123,14 @@ impl TbaPractice {
 }
 
 /// The practice record `do_start` gives a new character: the first level's
-/// sessions, and a thief's first percentages (`class.c:1455-1463`; `steal` and
-/// `track` are not modelled).
+/// sessions, and a thief's first percentages (`class.c:1455-1463`).
 pub fn starting_practice(class: &str, wisdom: i32) -> TbaPractice {
     let mut practice = TbaPractice::default();
     if class == "thief" {
         for (skill, percent) in [
             ("sneak", 10),
             ("hide", 5),
+            ("steal", 15),
             ("backstab", 10),
             ("pick_lock", 10),
             ("track", 10),

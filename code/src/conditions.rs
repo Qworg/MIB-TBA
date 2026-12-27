@@ -12,7 +12,8 @@
 //! or thirst is zero the hourly recovery is a quarter of normal
 //! (`hit_gain`/`mana_gain`/`move_gain`, `limits.c:91-170`).
 //!
-//! Poison, age and the writing flag are still not modelled.
+//! Poison (`AFF_POISON`) has its own persisted component in [`crate::poison`],
+//! ticked here before recovery. Age and the writing flag are still not modelled.
 
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{Player, TimeOfDay};
@@ -115,6 +116,8 @@ pub fn hourly_conditions(world: &mut World) {
         gain_condition(world, player, DRUNK, -step);
         gain_condition(world, player, THIRST, -step);
     }
+    // `affect_update` runs immediately before `point_update` each MUD hour.
+    crate::poison::tick_hours(world, hours);
 }
 
 /// Whether a player is too hungry or thirsty to recover at the full rate.

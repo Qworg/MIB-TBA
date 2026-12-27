@@ -20,11 +20,11 @@ schemars.workspace = true
 serde_json = "1"
 smol_str.workspace = true
 tracing = "0.1"
+# The explicit `save` command asks the persistence writer to flush; `sync` is
+# also what the integration tests use for `Connection`'s egress channel.
+tokio = { version = "1", features = ["rt", "sync"] }
 
 [dev-dependencies]
-# Only the integration tests build a `Connection` (GMCP projection tests); the
-# engine `Connection.egress` is a tokio `mpsc::Sender`.
-tokio = { version = "1", features = ["sync"] }
 # The Phase 3 trigger tests load the real `content/tba.triggers.*` and
 # `content/stdlib.quests.yaml` records instead of hand-copied fixtures.
 serde_yaml = "0.9"

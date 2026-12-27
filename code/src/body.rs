@@ -11,13 +11,16 @@
 //! - [`project_vitals`] mirrors the pack's numbers into the engine's
 //!   [`Vitals`], which the prompt, GMCP and `score` read.
 //!
-//! Not modelled: age (recovery uses a new character's, 17), hunger, thirst and
-//! poison, all of which only slow recovery in the C.
+//! Not modelled: age (recovery uses a new character's, 17), and the writing
+//! flag. Hunger, thirst and poison now slow recovery (and poison deals its
+//! hourly 2 damage), from their persisted components.
 
 use bevy::ecs::message::MessageCursor;
 use mib_core::prelude::*;
 use mib_protocol::prelude::{Command, parse_line};
-use mib_stdlib::prelude::{Dead, NpcKey, Player, ScoreContributor, TimeOfDay, Vitals};
+use mib_stdlib::prelude::{
+    Dead, Location, Npc, NpcKey, Player, PlayerDefeated, ScoreContributor, TimeOfDay, Vitals,
+};
 
 use crate::combat::{TbaAlignment, TbaCombatant, TbaProgress, xp_threshold};
 use crate::content::Position;
@@ -200,6 +203,7 @@ pub fn recover(world: &mut World) {
         .query_filtered::<Entity, With<TbaCombatant>>()
         .iter(world)
         .collect();
+    let mut poison_hits: Vec<(Entity, bool)> = Vec::new();
     for entity in bodies {
         let Some((position, alive, max_hp, max_mana, max_move)) =
             world.get::<TbaCombatant>(entity).map(|body| {
@@ -237,7 +241,8 @@ pub fn recover(world: &mut World) {
                 (level, level, level)
             }
         };
-        let (hit, mana, movement) = if crate::conditions::depleted(world, entity) {
+        let poisoned = crate::poison::poisoned(world, entity);
+        let (hit, mana, movement) = if crate::conditions::depleted(world, entity) || poisoned {
             (hit / 4, mana / 4, movement / 4)
         } else {
             (hit, mana, movement)
@@ -256,6 +261,50 @@ pub fn recover(world: &mut World) {
         // Written only on a real change, so a healthy world saves nothing.
         if next != (body.hp, body.mana, body.move_points) {
             (body.hp, body.mana, body.move_points) = next;
+        }
+        if poisoned {
+            // `point_update`: after recovering, `damage(i, i, 2, SPELL_POISON)`.
+            let before = body.hp;
+            let damage = 2i32.saturating_mul(hours);
+            body.hp = (before - damage).max(0);
+            let dead = body.hp == 0;
+            if dead {
+                body.position = Position::Dead;
+                body.target = None;
+            }
+            poison_hits.push((entity, dead));
+        }
+    }
+    for (entity, dead) in poison_hits {
+        let name = world
+            .get::<Player>(entity)
+            .map(|player| player.name.clone())
+            .or_else(|| world.get::<Npc>(entity).map(|npc| npc.name.clone()))
+            .unwrap_or_else(|| "someone".to_owned());
+        let (victim_line, room_line) = if dead {
+            (
+                "Poison burns intensely in your veins... you shiver... you die.",
+                format!("{name} screams in pain, keels over and dies."),
+            )
+        } else {
+            (
+                "You feel burning poison in your blood, and suffer.",
+                format!("{name} looks really sick and shivers uncomfortably."),
+            )
+        };
+        send_to_char(world, entity, victim_line);
+        if let Some(room) = world.get::<Location>(entity).map(|location| location.room) {
+            crate::dg::out::send_to_room(world, room, &room_line, &[entity]);
+        }
+        if !dead {
+            continue;
+        }
+        if world.get::<Player>(entity).is_some() {
+            if let Some(mut messages) = world.get_resource_mut::<Messages<PlayerDefeated>>() {
+                messages.write(PlayerDefeated { player: entity });
+            }
+        } else if world.get_entity(entity).is_ok() {
+            crate::dg::intake::combat::finish_kill(world, entity, entity);
         }
     }
 }
