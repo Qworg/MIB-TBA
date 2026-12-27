@@ -82,6 +82,17 @@ class skills, `cast`, shops (`list`/`buy`/`sell`/`value`), banks
 `equipment`, `gold`, `where`, `scan`, `map`, `levels`, `title`, `split`,
 `report`, `track`, `steal`, `enter`/`leave`, `save`, `time`).
 
+## Map and frontends
+
+`map` ports Circle's ASCII map, and every TBA room gets a deterministic
+`Room.coord` layout derived from its exits at module install, so MIB's
+`Room.Info.coord`/`Scene.coord` and the WebSocket client's map panel work
+without coordinates in the converted source. Sessions that negotiate GMCP or
+run a structured WebSocket client also receive a `Map.Info` frame with the
+same canvas as room-relative coordinates, sectors and visible links (see
+[`docs/03-tba-pack.md`](docs/03-tba-pack.md) §11). Text clients keep the ASCII
+output.
+
 ## Status
 
 - **Phase 9.1 — pack skeleton and `tba.*` data models**, the zone reset
