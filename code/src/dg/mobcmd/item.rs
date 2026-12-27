@@ -66,9 +66,10 @@ pub(super) fn item_def<'a>(
         .get(&item.def_id)
 }
 
-/// `OBJ_FLAGGED(obj, flag)` for the prototype's extra flags.
+/// `OBJ_FLAGGED(obj, flag)` for the item's live extra flags.
 fn extra_flagged(host: &crate::dg::host::EcsHost<'_>, obj: Uid, flag: ItemExtraFlag) -> bool {
-    item_def(host, obj).is_some_and(|def| def.extra_flags.contains(&flag))
+    host.entity(obj)
+        .is_some_and(|entity| crate::items::has_extra_flag(host.world, entity, flag))
 }
 
 /// `GET_OBJ_TYPE(obj) == kind`.

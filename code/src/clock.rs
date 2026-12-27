@@ -182,7 +182,7 @@ fn is_time_line(line: &str) -> bool {
 /// does not dirty every room's save document every tick.
 pub fn apply_night_darkness(
     clock: Option<Res<TimeOfDay>>,
-    mut rooms: Query<(&Room, &mut RoomState)>,
+    mut rooms: Query<(&Room, &mut RoomState, Option<&crate::affects::TbaDarkness>)>,
 ) {
     let Some(clock) = clock else {
         return;
@@ -191,7 +191,11 @@ pub fn apply_night_darkness(
     // clock's `Night` phase for the phase hours this world authors
     // (`docs`/`content/stdlib.time.yaml`: dawn 5, day 6, dusk 21, night 22).
     let night = clock.phase == DayPhase::Night;
-    for (room, mut state) in &mut rooms {
+    for (room, mut state, spell_darkness) in &mut rooms {
+        if spell_darkness.is_some() {
+            // A `darkness` spell owns the flag until its own timer lifts it.
+            continue;
+        }
         if room.tags.contains(&RoomTag::Dark)
             || !room.tags.contains(&RoomTag::Outdoor)
             || matches!(

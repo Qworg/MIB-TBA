@@ -48,6 +48,8 @@ use crate::combat::{
     TbaCombatant, TbaNpcBase, TbaProgress, WieldedWeapon, default_class, derive_vitals,
 };
 use crate::content::{AffectDef, AffectLocation, TbaItemDef, TbaItemKind, WearSlot};
+use crate::dg::host::DgObjOverride;
+use crate::items::effective_item_applies;
 use crate::module::TbaContent;
 use crate::spells::TbaBuffs;
 use crate::views::ItemView;
@@ -364,7 +366,12 @@ pub fn recompute_combatant<'a, I>(
 where
     I: IntoIterator<Item = (WearSlot, &'a TbaItemDef)>,
 {
-    recompute_combatant_full(current, base, worn, std::iter::empty())
+    recompute_combatant_full(
+        current,
+        base,
+        worn.into_iter().map(|(slot, def)| (slot, def, None)),
+        std::iter::empty(),
+    )
 }
 
 /// [`recompute_combatant`] plus the affects contributed by live spell buffs.
@@ -378,14 +385,14 @@ pub fn recompute_combatant_full<'a, I, J>(
     buffs: J,
 ) -> TbaCombatant
 where
-    I: IntoIterator<Item = (WearSlot, &'a TbaItemDef)>,
+    I: IntoIterator<Item = (WearSlot, &'a TbaItemDef, Option<&'a DgObjOverride>)>,
     J: IntoIterator<Item = &'a AffectDef>,
 {
     let mut next = base;
-    for (slot, def) in worn {
+    for (slot, def, over) in worn {
         next.armor_class = next.armor_class.saturating_sub(armor_protection(slot, def));
-        for affect in &def.affects {
-            apply_affect(&mut next, affect);
+        for affect in effective_item_applies(def, over) {
+            apply_affect(&mut next, &affect);
         }
     }
     for affect in buffs {
@@ -797,7 +804,7 @@ pub fn recompute_equipment_affects(
         ),
         With<Player>,
     >,
-    items: Query<&Item>,
+    items: Query<(&Item, Option<&DgObjOverride>)>,
 ) {
     let empty = TbaContent::default();
     let content = content.as_deref().unwrap_or(&empty);
@@ -808,12 +815,12 @@ pub fn recompute_equipment_affects(
             .cloned()
             .unwrap_or_else(default_class);
         let base = derive_vitals(&class, progress.level);
-        let worn: Vec<(WearSlot, &TbaItemDef)> = equipment
+        let worn: Vec<(WearSlot, &TbaItemDef, Option<&DgObjOverride>)> = equipment
             .into_iter()
             .flat_map(|equipment| equipment.slots.iter())
             .filter_map(|(slot, item_entity)| {
-                let prototype = items.get(*item_entity).ok()?;
-                Some((*slot, content.items.get(&prototype.def_id)?))
+                let (prototype, over) = items.get(*item_entity).ok()?;
+                Some((*slot, content.items.get(&prototype.def_id)?, over))
             })
             .collect();
         let buff_affects: Vec<&AffectDef> = buffs
@@ -851,17 +858,17 @@ pub fn recompute_npc_equipment_affects(
         ),
         Without<Player>,
     >,
-    items: Query<&Item>,
+    items: Query<(&Item, Option<&DgObjOverride>)>,
 ) {
     let empty = TbaContent::default();
     let content = content.as_deref().unwrap_or(&empty);
     for (_npc, base, equipment, buffs, mut combatant) in npcs {
-        let worn: Vec<(WearSlot, &TbaItemDef)> = equipment
+        let worn: Vec<(WearSlot, &TbaItemDef, Option<&DgObjOverride>)> = equipment
             .into_iter()
             .flat_map(|equipment| equipment.slots.iter())
             .filter_map(|(slot, item_entity)| {
-                let prototype = items.get(*item_entity).ok()?;
-                Some((*slot, content.items.get(&prototype.def_id)?))
+                let (prototype, over) = items.get(*item_entity).ok()?;
+                Some((*slot, content.items.get(&prototype.def_id)?, over))
             })
             .collect();
         let buff_affects: Vec<&AffectDef> = buffs

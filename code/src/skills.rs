@@ -445,6 +445,7 @@ pub struct SkillQueries<'w, 's> {
     pub purses: Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
     pub practice: Query<'w, 's, &'static TbaPractice>,
     pub accounts: Option<Res<'w, mib_stdlib::prelude::Accounts>>,
+    pub affects: Query<'w, 's, &'static crate::affects::TbaSpellAffects>,
 }
 
 /// A skill's `GET_SKILL`; a character with no practice record keeps the old
@@ -622,6 +623,8 @@ pub fn handle_skill_commands(
                     };
                     base * multiplier
                 };
+                let damage =
+                    crate::affects::sanctuary_reduction(queries.affects.get(victim).ok(), damage);
                 let lethal = deal_damage(
                     session,
                     victim,
@@ -742,6 +745,10 @@ pub fn handle_skill_commands(
                     (level / 2) as i32
                 };
                 if damage > 0 {
+                    let damage = crate::affects::sanctuary_reduction(
+                        queries.affects.get(victim).ok(),
+                        damage,
+                    );
                     let lethal = deal_damage(
                         session,
                         victim,
@@ -861,10 +868,12 @@ pub fn handle_skill_commands(
                     ));
                     continue;
                 }
+                let damage =
+                    crate::affects::sanctuary_reduction(queries.affects.get(victim).ok(), 1);
                 let lethal = deal_damage(
                     session,
                     victim,
-                    1,
+                    damage,
                     content,
                     &queries.players,
                     &queries.npcs,

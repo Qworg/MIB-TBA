@@ -368,24 +368,30 @@ These are recorded, not silent:
   `social <name> [target] [body part]` and `socials`. MIB models no sex, so the
   `$e`/`$m`/`$s` pronouns render as neutral singular *they/them/their*, and the
   source's stray `$i` code is a named global drop.
-- **13 of 54 spells** are still `Utility`: they cost mana and report the
-  catalog's `unsupported` reason ("You cast <spell>, but <reason>."). Buffs
-  take their duration from the spell's source `duration` and persist across a
-  restart (`TbaBuffs`).
-- **Thirteen spells gained real effects in #39.** `word of recall`, `group
-  recall`, `teleport` and `summon` run through `mib_tba::transport::warp` (the
-  one move path: it stops a fight, moves `Location`, re-anchors followers,
-  updates the online registry and shows the room); `recall` lands on the
-  `start_room`-tagged room and `summon` respects `MOB_NOSUMMON`. `charm`
-  claims the victim through the stdlib follower primitive and respects
-  `MOB_NOCHARM`. `group heal` and `group armor` are ordinary `Heal`/`Buff`
-  spells scoped to `SpellTarget::Party` (`MAG_GROUPS`). `invisibility` grants a
-  `TbaInvisible` veil mirrored into the engine's `Concealment::invisible`; the
-  three cures remove the buff a named spell granted; `create food` and
-  `identify` act through the new `SpellTarget::Object` (`TAR_OBJ_INV`).
-  The remaining thirteen need four engine seams, filed as
-  [MIB#36](https://github.com/Qworg/MIB/issues/36); the other nine are pack
-  work.
+- **2 of 54 spells** are still `Utility`: `control_weather` (stock tbaMUD
+  has no `spell_control_weather` handler, and the engine derives weather from
+  content, D-42) and `ventriloquate` (`SPELL_VENTRILOQUATE` has no `spello` or
+  handler in tbaMUD). They cost mana and report the catalog's `unsupported`
+  reason rather than inventing an effect. Buffs take their duration from the
+  spell's source `duration` and persist across a restart (`TbaBuffs`); the
+  categorical affects (`fly`, `waterwalk`, `sanctuary`, `protection from evil`,
+  `sleep`) live in the runtime `TbaSpellAffects` component and tick on the
+  combat round.
+- **The #39 spell vocabulary is implemented (52 of 54).** The first group
+  (`word of recall`, `group recall`, `teleport`, `summon`, `charm`,
+  `group heal`, `group armor`, `invisibility`, the cures, `create food`,
+  `identify`) runs through `mib_tba::transport::warp`, the follower/party
+  primitives, the `TbaInvisible` veil and `SpellTarget::Object`. The remaining
+  pack-side spells are also live: `fly`/`waterwalk` set the stdlib
+  `MovementMode` carrier; `sanctuary` halves melee, skill and spell damage;
+  `protection from evil` records the flag for scripts (stock tbaMUD has no
+  further consumer); `sleep` drops the victim to `Position::Sleeping` and
+  blocks `wake` until damaged; `darkness` shrouds the room for five MUD hours
+  through the runtime `RoomState` `Dark` flag; `create_water` fills a drink
+  container; `enchant_weapon` writes permanent hitroll/damroll and magic flags
+  through `DgObjOverride`; `locate_object` scans the world via `ItemIndex`;
+  `animate_dead` raises a `CorpseOf` corpse into a charmed zombie; `clone`
+  consumes `tba_item_161` and splits off a charmed copy.
 - **Affect locations**: the six attributes and the five saves are applied to
   `TbaCombatant` from worn items and buffs. The `APPLY_CLASS`/`LEVEL`/`AGE`/
   `CHAR_WEIGHT`/`CHAR_HEIGHT`/`GOLD`/`EXP` locations have no `AffectLocation`

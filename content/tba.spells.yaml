@@ -38,15 +38,14 @@
 #   `unsupported:` reason; the cast spends its mana and reports that reason
 #   rather than silently doing nothing. Nothing here invents an effect.
 spells:
-  # src/spell_parser.c:741-742, MAG_SUMMONS.
+  # src/spell_parser.c:741-742, MAG_SUMMONS, spells.c:507-568, magic.c:736-744.
   animate_dead:
     name: animate dead
     mana_min: 10
     mana_max: 35
     mana_change: 3
-    kind: utility
-    unsupported: "spell_animate_dead (spells.c:507-568) raises a corpse; the pack does not model corpses as raisable units"
-    target: none
+    kind: animate_dead
+    target: object
     min_position: standing
 
   # src/spell_parser.c:744-745, MAG_AFFECTS, magic.c:333-339.
@@ -159,14 +158,13 @@ spells:
     target: victim
     min_position: fighting
 
-  # src/spell_parser.c:769-770, MAG_SUMMONS.
+  # src/spell_parser.c:769-770, MAG_SUMMONS, spells.c:166-222, magic.c:717-735.
   clone:
     name: clone
     mana_min: 65
     mana_max: 80
     mana_change: 5
-    kind: utility
-    unsupported: "spell_clone (spells.c:166-222) duplicates an object; the pack does not implement object cloning"
+    kind: clone
     min_level:
       magic_user: 30
     target: none
@@ -186,14 +184,18 @@ spells:
     target: victim
     min_position: fighting
 
-  # src/spell_parser.c:775-776, MAG_MANUAL.
+  # src/spell_parser.c:775-776, MAG_MANUAL. Stock tbaMUD has no
+  # `spell_control_weather` handler and the engine derives weather (D-42), so
+  # this remains a documented permanent drop.
   control_weather:
     name: control weather
     mana_min: 25
     mana_max: 75
     mana_change: 5
     kind: utility
-    unsupported: "spell_control_weather (spells.c:77-90) shifts Circle's pressure; weather is engine-derived (D-42) and not castable"
+    unsupported: >-
+      spell_control_weather has no handler in tbaMUD (spells.c has no
+      implementation) and the engine derives weather from content (D-42)
     min_level:
       cleric: 17
     target: room
@@ -212,17 +214,16 @@ spells:
     target: none
     min_position: standing
 
-  # src/spell_parser.c:781-782, MAG_MANUAL.
+  # src/spell_parser.c:781-782, MAG_MANUAL, spells.c:29-55.
   create_water:
     name: create water
     mana_min: 5
     mana_max: 30
     mana_change: 4
-    kind: utility
-    unsupported: "MAG_CREATIONS (magic.c:942-968) creates drink; the pack does not implement item creation from a spell yet"
+    kind: create_water
     min_level:
       cleric: 2
-    target: none
+    target: object
     min_position: standing
 
   # src/spell_parser.c:784-785, MAG_UNAFFECTS.
@@ -290,17 +291,16 @@ spells:
     target: victim
     min_position: standing
 
-  # src/spell_parser.c:797-798, MAG_ROOMS.
+  # src/spell_parser.c:797-798, MAG_ROOMS, magic.c:981-1010.
   darkness:
     name: darkness
     mana_min: 5
     mana_max: 30
     mana_change: 4
-    kind: utility
-    unsupported: "MAG_POINTS sets a room-light value; the pack models room darkness as an authored tag plus the D-42 night phase"
+    kind: darkness
     min_level:
       cleric: 12
-    target: room
+    target: none
     min_position: standing
 
   # src/spell_parser.c:800-801, MAG_AFFECTS, magic.c:396-415.
@@ -397,17 +397,16 @@ spells:
     target: room
     min_position: fighting
 
-  # src/spell_parser.c:824-825, MAG_MANUAL.
+  # src/spell_parser.c:824-825, MAG_MANUAL, spells.c:387-419.
   enchant_weapon:
     name: enchant weapon
     mana_min: 100
     mana_max: 150
     mana_change: 10
-    kind: utility
-    unsupported: "spell_enchant_weapon (spells.c:451-505) applies a permanent hitroll/damroll; the pack does not model permanent item affects"
+    kind: enchant_weapon
     min_level:
       magic_user: 26
-    target: none
+    target: object
     min_position: standing
 
   # src/spell_parser.c:827-828, MAG_DAMAGE | MAG_MANUAL, magic.c:274-281.
@@ -439,14 +438,14 @@ spells:
     target: victim
     min_position: fighting
 
-  # src/spell_parser.c:836-837, MAG_AFFECTS.
+  # src/spell_parser.c:836-837, MAG_AFFECTS, magic.c:417-422.
   fly:
     name: fly
     mana_min: 20
     mana_max: 40
     mana_change: 2
-    kind: utility
-    unsupported: "MAG_AFFECTS sets AFF_FLYING (magic.c:417-422); the pack does not wire it to the movement checks yet"
+    kind: fly
+    duration: 24
     min_level:
       magic_user: 22
     target: victim
@@ -568,14 +567,13 @@ spells:
     target: victim
     min_position: fighting
 
-  # src/spell_parser.c:859-860, MAG_MANUAL.
+  # src/spell_parser.c:859-860, MAG_MANUAL, spells.c:214-249.
   locate_object:
     name: locate object
     mana_min: 20
     mana_max: 25
     mana_change: 1
-    kind: utility
-    unsupported: "spell_locate_object (spells.c:117-164) scans the world for a named object; the pack has no world-wide item scan"
+    kind: locate_object
     min_level:
       magic_user: 6
     target: none
@@ -615,14 +613,14 @@ spells:
     target: victim
     min_position: standing
 
-  # src/spell_parser.c:869-870, MAG_AFFECTS.
+  # src/spell_parser.c:869-870, MAG_AFFECTS, magic.c:459-464.
   protection_from_evil:
     name: protection from evil
     mana_min: 10
     mana_max: 40
     mana_change: 3
-    kind: utility
-    unsupported: 'mag_affects sets AFF_PROTECT_EVIL (magic.c:459-464); the engine has no alignment-gated protection model'
+    kind: protect_evil
+    duration: 24
     min_level:
       cleric: 8
     target: self
@@ -654,14 +652,14 @@ spells:
     target: victim
     min_position: standing
 
-  # src/spell_parser.c:881-882, MAG_AFFECTS.
+  # src/spell_parser.c:881-882, MAG_AFFECTS, magic.c:466-473.
   sanctuary:
     name: sanctuary
     mana_min: 85
     mana_max: 110
     mana_change: 5
-    kind: utility
-    unsupported: "MAG_AFFECTS sets AFF_SANCTUARY (magic.c:466-473), a damage-reduction flag the pack does not model"
+    kind: sanctuary
+    duration: 4
     min_level:
       cleric: 15
     target: victim
@@ -693,14 +691,18 @@ spells:
     target: victim
     min_position: fighting
 
-  # src/spell_parser.c:891-892, MAG_AFFECTS.
+  # src/spell_parser.c:891-892, MAG_AFFECTS, magic.c:475-491.
   sleep:
     name: sleep
     mana_min: 25
     mana_max: 40
     mana_change: 5
-    kind: utility
-    unsupported: "MAG_AFFECTS sets AFF_SLEEP and forces POS_SLEEPING (magic.c:475-491); the pack does not model a sleep affect"
+    kind: sleep
+    duration: 4
+    duration_bonus:
+      per_level: 1
+      divisor: 4
+    save: negate
     min_level:
       magic_user: 8
     target: victim
@@ -747,25 +749,27 @@ spells:
     target: victim
     min_position: standing
 
-  # spells.h (no spello entry).
+  # spells.h (no spello entry; stock tbaMUD does not register or implement it).
   ventriloquate:
     name: ventriloquate
     mana_min: 0
     mana_max: 0
     mana_change: 0
     kind: utility
-    unsupported: "spell_ventriloquate (spells.c:387-449) makes a bystander appear to speak; the pack does not model it"
+    unsupported: >-
+      SPELL_VENTRILOQUATE has no spello or handler in tbaMUD, so it is a
+      documented permanent drop
     target: none
     min_position: standing
 
-  # src/spell_parser.c:903-904, MAG_AFFECTS.
+  # src/spell_parser.c:903-904, MAG_AFFECTS, magic.c:512-517.
   waterwalk:
     name: waterwalk
     mana_min: 20
     mana_max: 40
     mana_change: 2
-    kind: utility
-    unsupported: "MAG_AFFECTS sets AFF_WATERWALK (magic.c:512-517); the pack does not wire it to the movement checks yet"
+    kind: water_walk
+    duration: 24
     target: victim
     min_position: standing
 

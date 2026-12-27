@@ -1477,9 +1477,10 @@ fn script_writes_the_pack_ignores_are_counted() {
         host.obj_set_apply(id, 0, 1, 1);
     });
     let log = app.world().resource::<DgLog>();
-    for key in ["obj.cost.effect", "obj.rent.effect", "obj.apply.effect"] {
+    for key in ["obj.cost.effect", "obj.rent.effect"] {
         assert_eq!(log.count(key), 1, "{key}");
     }
+    assert_eq!(log.count("obj.apply.effect"), 0, "applies now take effect");
     assert_eq!(log.count("obj.val.effect"), 0, "values now take effect");
     assert_eq!(log.count("obj.weight.effect"), 0, "weight now takes effect");
 }

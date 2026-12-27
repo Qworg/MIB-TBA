@@ -38,8 +38,8 @@ use mib_stdlib::prelude::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::content::TbaItemDef;
-use crate::dg::host::DgObjOverride;
+use crate::content::{AffectDef, ItemExtraFlag, TbaItemDef};
+use crate::dg::host::{DgObjOverride, affect_location};
 use crate::dg::script::{DgScript, DgScriptInit};
 use crate::module::TbaContent;
 
@@ -343,6 +343,74 @@ pub fn effective_keywords(world: &World, item: Entity) -> String {
     item_def(world, item)
         .map(|def| def.keywords.join(" "))
         .unwrap_or_default()
+}
+
+/// The item's live extra flags: the prototype's overridden by a permanent
+/// per-instance write (for example `enchant weapon`).
+pub fn effective_extra_flags(world: &World, item: Entity) -> Vec<ItemExtraFlag> {
+    if let Some(flags) = world
+        .get::<DgObjOverride>(item)
+        .and_then(|over| over.extra_flags.as_ref())
+    {
+        return flags.clone();
+    }
+    item_def(world, item)
+        .map(|def| def.extra_flags.clone())
+        .unwrap_or_default()
+}
+
+/// Whether the item has an extra flag in its live state.
+pub fn has_extra_flag(world: &World, item: Entity, flag: ItemExtraFlag) -> bool {
+    effective_extra_flags(world, item).contains(&flag)
+}
+
+/// Write the item's live extra flags.
+pub fn set_effective_extra_flags(world: &mut World, item: Entity, flags: Vec<ItemExtraFlag>) {
+    with_override(world, item, |over| over.extra_flags = Some(flags));
+}
+
+/// Write one live per-slot `APPLY_*` override (`None` clears the slot).
+pub fn set_effective_apply(world: &mut World, item: Entity, slot: usize, apply: Option<(u8, i8)>) {
+    with_override(world, item, |over| {
+        if let Some(cell) = over.applies.get_mut(slot) {
+            *cell = apply;
+        }
+    });
+}
+
+/// The live `A`-block affects of a worn item: per-slot overrides win over the
+/// prototype, and a cleared slot (`(0, 0)`) contributes nothing.
+pub fn effective_item_applies(def: &TbaItemDef, over: Option<&DgObjOverride>) -> Vec<AffectDef> {
+    let slots = def
+        .affects
+        .len()
+        .max(over.map_or(0, |over| over.applies.len()));
+    let mut applies = Vec::new();
+    for slot in 0..slots {
+        let override_slot = over.and_then(|over| over.applies.get(slot).copied().flatten());
+        let affect = if let Some((location, modifier)) = override_slot {
+            affect_location(i32::from(location))
+                .filter(|_| modifier != 0)
+                .map(|location| AffectDef {
+                    location,
+                    modifier: i32::from(modifier),
+                })
+        } else {
+            def.affects.get(slot).cloned()
+        };
+        if let Some(affect) = affect {
+            applies.push(affect);
+        }
+    }
+    applies
+}
+
+/// Whether `item` has any live `APPLY_*` affect.
+pub fn item_has_any_apply(world: &World, item: Entity) -> bool {
+    let Some(def) = item_def(world, item) else {
+        return false;
+    };
+    !effective_item_applies(def, world.get::<DgObjOverride>(item)).is_empty()
 }
 
 /// `FixedUpdate`, before the engine's litter sweep: spare fixtures a script

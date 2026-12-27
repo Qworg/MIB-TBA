@@ -638,6 +638,7 @@ pub fn handle_social_commands(
         players,
         progress,
         carried: _,
+        room_items: _,
     } = &actors;
 
     for msg in reader.read() {

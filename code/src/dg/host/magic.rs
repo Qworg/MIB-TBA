@@ -783,20 +783,21 @@ impl MagicHost for EcsHost<'_> {
             return;
         };
         let (kind, target, affects) = (def.kind, def.target, def.affect.clone());
+        let object_entity = obj.and_then(|object| self.entity(object));
         let needs_victim = matches!(target, SpellTarget::Caster | SpellTarget::Victim);
         if needs_victim && victim_entity.is_none() {
             if obj.is_some() {
                 self.unsupported(
                     "magic_obj_target",
-                    "the pack has no spell that acts on an object",
+                    "the spell needs a character target, not an object",
                 );
             }
             return;
         }
-        if obj.is_some() && info.routines & MAG_ALTER_OBJS != 0 {
+        if obj.is_some() && info.routines & MAG_ALTER_OBJS != 0 && target != SpellTarget::Object {
             self.unsupported(
                 "magic_alter_objs",
-                "the pack has no spell that alters an object",
+                "the pack does not carry an object-targeted alter-objects spell",
             );
         }
         let sight = matches!(info.id, "detect_invis" | "sense_life" | "detect_poison");
@@ -818,7 +819,12 @@ impl MagicHost for EcsHost<'_> {
                     .is_none_or(|combatant| combatant.position != Position::Dead)
             })
             .collect();
-        cast_spell_at_level(self.world, caster_entity, victim_entity, id, level);
+        let spell_target = if target == SpellTarget::Object {
+            object_entity
+        } else {
+            victim_entity
+        };
+        cast_spell_at_level(self.world, caster_entity, spell_target, id, level);
         for entity in touched {
             let npc = self.world.get::<Npc>(entity).is_some();
             if npc

@@ -67,6 +67,18 @@ fn mage() -> TbaClassDef {
             "cure_blind",
             "create_food",
             "identify",
+            "fly",
+            "waterwalk",
+            "sanctuary",
+            "protection_from_evil",
+            "sleep",
+            "darkness",
+            "test_bolt",
+            "create_water",
+            "enchant_weapon",
+            "locate_object",
+            "animate_dead",
+            "clone",
         ]
         .into_iter()
         .map(SmolStr::new)
@@ -360,6 +372,105 @@ fn content() -> TbaContent {
                 ..base("group armor", 5)
             },
         ),
+        (
+            SmolStr::new("fly"),
+            SpellDef {
+                kind: SpellKind::Fly,
+                duration: 2,
+                ..base("fly", 5)
+            },
+        ),
+        (
+            SmolStr::new("waterwalk"),
+            SpellDef {
+                kind: SpellKind::WaterWalk,
+                duration: 2,
+                ..base("waterwalk", 5)
+            },
+        ),
+        (
+            SmolStr::new("sanctuary"),
+            SpellDef {
+                kind: SpellKind::Sanctuary,
+                duration: 2,
+                ..base("sanctuary", 5)
+            },
+        ),
+        (
+            SmolStr::new("protection_from_evil"),
+            SpellDef {
+                kind: SpellKind::ProtectEvil,
+                target: SpellTarget::Caster,
+                duration: 2,
+                ..base("protection from evil", 5)
+            },
+        ),
+        (
+            SmolStr::new("sleep"),
+            SpellDef {
+                kind: SpellKind::Sleep,
+                duration: 4,
+                save: SaveEffect::Negate,
+                ..base("sleep", 5)
+            },
+        ),
+        (
+            SmolStr::new("darkness"),
+            SpellDef {
+                kind: SpellKind::Darkness,
+                target: SpellTarget::None,
+                ..base("darkness", 5)
+            },
+        ),
+        (
+            SmolStr::new("test_bolt"),
+            SpellDef {
+                kind: SpellKind::Damage,
+                dice: Some(Dice::constant(10)),
+                target: SpellTarget::Victim,
+                ..base("test bolt", 0)
+            },
+        ),
+        (
+            SmolStr::new("create_water"),
+            SpellDef {
+                kind: SpellKind::CreateWater,
+                target: SpellTarget::Object,
+                ..base("create water", 5)
+            },
+        ),
+        (
+            SmolStr::new("enchant_weapon"),
+            SpellDef {
+                kind: SpellKind::EnchantWeapon,
+                target: SpellTarget::Object,
+                ..base("enchant weapon", 5)
+            },
+        ),
+        (
+            SmolStr::new("locate_object"),
+            SpellDef {
+                kind: SpellKind::LocateObject,
+                target: SpellTarget::None,
+                ..base("locate object", 5)
+            },
+        ),
+        (
+            SmolStr::new("animate_dead"),
+            SpellDef {
+                kind: SpellKind::AnimateDead,
+                target: SpellTarget::Object,
+                ..base("animate dead", 5)
+            },
+        ),
+        (
+            SmolStr::new("clone"),
+            SpellDef {
+                kind: SpellKind::Clone,
+                target: SpellTarget::None,
+                ..base("clone", 5)
+            },
+        ),
     ]);
     let classes = BTreeMap::from([
         (SmolStr::new("mage"), mage()),
@@ -406,6 +517,44 @@ fn content() -> TbaContent {
                 extra_descriptions: Vec::new(),
             },
         ),
+        (
+            ItemId::from("tba_item_flask"),
+            TbaItemDef {
+                keywords: vec!["flask".to_owned()],
+                extra_flags: Vec::new(),
+                affect_flags: Vec::new(),
+                kind: TbaItemKind::DrinkContainer,
+                slots: Vec::new(),
+                values: [10, 0, 0, 0],
+                affects: Vec::new(),
+                weight: 1,
+                cost: 7,
+                rent: 0,
+                min_level: 0,
+                timer: None,
+                action_description: None,
+                extra_descriptions: Vec::new(),
+            },
+        ),
+        (
+            ItemId::from("tba_item_blade"),
+            TbaItemDef {
+                keywords: vec!["blade".to_owned()],
+                extra_flags: Vec::new(),
+                affect_flags: Vec::new(),
+                kind: TbaItemKind::Weapon,
+                slots: vec![WearSlot::Wield],
+                values: [0, 1, 4, 11],
+                affects: Vec::new(),
+                weight: 3,
+                cost: 10,
+                rent: 5,
+                min_level: 0,
+                timer: None,
+                action_description: None,
+                extra_descriptions: Vec::new(),
+            },
+        ),
     ]);
     TbaContent {
         classes,
@@ -433,11 +582,39 @@ fn loaded() -> LoadedContent {
             tags: vec![ItemTag::Food],
         },
     )]);
-    let sections: BTreeMap<&'static str, Box<dyn std::any::Any + Send + Sync>> =
-        BTreeMap::from([(
+    use mib_stdlib::content::{NpcDef, NpcsFile, NpcsSection};
+    let npcs = BTreeMap::from([
+        (
+            NpcId::from("tba_npc_10"),
+            NpcDef {
+                name: "the clone".to_owned(),
+                persona: "A boring old clone is standing here.".to_owned(),
+                dialogue: None,
+                tags: Vec::new(),
+                behaviors: Default::default(),
+            },
+        ),
+        (
+            NpcId::from("tba_npc_11"),
+            NpcDef {
+                name: "the zombie".to_owned(),
+                persona: "A walking corpse.".to_owned(),
+                dialogue: None,
+                tags: Vec::new(),
+                behaviors: Default::default(),
+            },
+        ),
+    ]);
+    let sections: BTreeMap<&'static str, Box<dyn std::any::Any + Send + Sync>> = BTreeMap::from([
+        (
             ItemsSection::ID,
             Box::new(ItemsFile { items }) as Box<dyn std::any::Any + Send + Sync>,
-        )]);
+        ),
+        (
+            NpcsSection::ID,
+            Box::new(NpcsFile { npcs }) as Box<dyn std::any::Any + Send + Sync>,
+        ),
+    ]);
     LoadedContent(vec![PackAsset {
         manifest: PackManifest {
             id: "spell-test".into(),
@@ -475,11 +652,20 @@ fn test_app() -> App {
             handle_cast_command,
             recompute_equipment_affects,
             sync_perception,
+            sync_movement_mode,
         )
             .chain(),
     );
     app.init_schedule(TbaRound);
-    app.add_systems(TbaRound, (tick_buffs, tick_true_sight, tick_invisible));
+    app.add_systems(
+        TbaRound,
+        (
+            tick_buffs,
+            tick_spell_affects,
+            tick_true_sight,
+            tick_invisible,
+        ),
+    );
     app
 }
 
@@ -1342,28 +1528,31 @@ fn mag_savingthrow_honours_the_roll_and_the_modifier() {
 fn tagged_room(app: &mut App, num: u32, tags: &[RoomTag]) -> Entity {
     let entity = app
         .world_mut()
-        .spawn(Room {
-            key: format!("tba.{num}").into(),
-            name: format!("Room {num}"),
-            description: FormattedText::plain("A room."),
-            num,
-            area: "tba_0".into(),
-            region: None,
-            coord: (0, 0, 0),
-            tags: tags.iter().copied().collect(),
-            media: Vec::new(),
-            sector: mib_stdlib::content::Sector::Inside,
-            extra_descriptions: Vec::new(),
-            outdoor: false,
-            weather_zone: None,
-            ambient: None,
-            ambient_stamp: None,
-            ambient_phases: Default::default(),
-            ambient_weather: Default::default(),
-            ambient_world_flags: Default::default(),
-            time: None,
-            weather_state: None,
-        })
+        .spawn((
+            Room {
+                key: format!("tba.{num}").into(),
+                name: format!("Room {num}"),
+                description: FormattedText::plain("A room."),
+                num,
+                area: "tba_0".into(),
+                region: None,
+                coord: (0, 0, 0),
+                tags: tags.iter().copied().collect(),
+                media: Vec::new(),
+                sector: mib_stdlib::content::Sector::Inside,
+                extra_descriptions: Vec::new(),
+                outdoor: false,
+                weather_zone: None,
+                ambient: None,
+                ambient_stamp: None,
+                ambient_phases: Default::default(),
+                ambient_weather: Default::default(),
+                ambient_world_flags: Default::default(),
+                time: None,
+                weather_state: None,
+            },
+            RoomState::default(),
+        ))
         .id();
     // Mirror the engine's boot-time `RoomIndex`, which is where the recall
     // point comes from.
@@ -1789,4 +1978,384 @@ fn identify_reports_the_items_values() {
             .any(|line| line.contains("trinket") && line.contains("coins")),
         "{messages:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Categorical spell affects, sleep and darkness (#39)
+// ---------------------------------------------------------------------------
+
+/// Cast a spell that derives its effect through queued commands: one Update
+/// runs the handler, a second flushes what the commands queued.
+fn cast_and_settle(app: &mut App, caster: Entity, line: &str) {
+    cast(app, caster, line);
+    run_game(app);
+    run_game(app);
+}
+
+#[test]
+fn fly_and_waterwalk_install_movement_mode_until_they_expire() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+
+    cast_and_settle(&mut app, mage, "cast 'fly'");
+    assert_eq!(
+        app.world().get::<MovementMode>(mage).copied(),
+        Some(MovementMode {
+            flying: true,
+            water_walk: false,
+        })
+    );
+    assert_eq!(
+        app.world().get::<TbaSpellAffects>(mage).map(|a| a.flying),
+        Some(2)
+    );
+    run_round(&mut app);
+    run_round(&mut app);
+    run_game(&mut app);
+    assert!(app.world().get::<MovementMode>(mage).is_none());
+    assert!(app.world().get::<TbaSpellAffects>(mage).is_none());
+
+    cast_and_settle(&mut app, mage, "cast 'waterwalk'");
+    assert_eq!(
+        app.world().get::<MovementMode>(mage).copied(),
+        Some(MovementMode {
+            flying: false,
+            water_walk: true,
+        })
+    );
+}
+
+#[test]
+fn sanctuary_halves_spell_damage_and_then_expires() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    let goblin = spawn_npc(&mut app, room, "goblin", 100);
+
+    cast_and_settle(&mut app, mage, "cast 'sanctuary' goblin");
+    assert_eq!(
+        app.world()
+            .get::<TbaSpellAffects>(goblin)
+            .map(|a| a.sanctuary),
+        Some(2)
+    );
+
+    cast_and_settle(&mut app, mage, "cast 'test bolt' goblin");
+    assert_eq!(
+        combatant_of(&app, goblin).hp,
+        95,
+        "a 10-point bolt is halved to 5 by sanctuary"
+    );
+
+    run_round(&mut app);
+    run_round(&mut app);
+    run_game(&mut app);
+    assert!(
+        app.world().get::<TbaSpellAffects>(goblin).is_none(),
+        "sanctuary expires after its duration"
+    );
+}
+
+#[test]
+fn protection_from_evil_records_the_flag_and_expires() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+
+    cast_and_settle(&mut app, mage, "cast 'protection from evil'");
+    assert_eq!(
+        app.world()
+            .get::<TbaSpellAffects>(mage)
+            .map(|a| a.protect_evil),
+        Some(2)
+    );
+    run_round(&mut app);
+    run_round(&mut app);
+    run_game(&mut app);
+    assert!(app.world().get::<TbaSpellAffects>(mage).is_none());
+}
+
+#[test]
+fn sleep_puts_the_victim_to_sleep_and_blocks_magical_wake() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    let goblin = spawn_npc(&mut app, room, "goblin", 100);
+    // A high positive modifier guarantees the save fails.
+    set_spell_save(&mut app, goblin, 1000);
+
+    cast_and_settle(&mut app, mage, "cast 'sleep' goblin");
+    assert_eq!(
+        combatant_of(&app, goblin).position,
+        Position::Sleeping,
+        "the victim falls asleep"
+    );
+    assert!(is_magically_asleep(app.world(), goblin));
+
+    // A second cast while the flag is up has no effect (Circle's
+    // `affected_by_spell` guard) and does not cost new state.
+    cast_and_settle(&mut app, mage, "cast 'sleep' goblin");
+    assert_eq!(
+        app.world().get::<TbaSpellAffects>(goblin).map(|a| a.sleep),
+        Some(4)
+    );
+}
+
+#[test]
+fn darkness_darkens_the_room_for_five_mud_hours() {
+    let mut app = test_app();
+    let room = tagged_room(&mut app, 3001, &[]);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+
+    cast_and_settle(&mut app, mage, "cast 'darkness'");
+    assert_eq!(
+        app.world()
+            .get::<RoomState>(room)
+            .unwrap()
+            .flags
+            .get(&RoomTag::Dark),
+        Some(&true),
+        "the room gets the runtime Dark flag"
+    );
+    assert_eq!(
+        app.world().get::<TbaDarkness>(room).map(|d| d.hours_left),
+        Some(5)
+    );
+
+    // A second cast fails while the room is already dark.
+    cast_and_settle(&mut app, mage, "cast 'darkness'");
+    let messages = drain_text(&mut app);
+    assert!(
+        messages.iter().any(|line| line.contains("You failed!")),
+        "already-dark room fails: {messages:?}"
+    );
+
+    tick_room_darkness(app.world_mut(), 4);
+    assert_eq!(
+        app.world().get::<TbaDarkness>(room).map(|d| d.hours_left),
+        Some(1)
+    );
+    tick_room_darkness(app.world_mut(), 1);
+    assert_eq!(
+        app.world()
+            .get::<RoomState>(room)
+            .unwrap()
+            .flags
+            .get(&RoomTag::Dark),
+        None,
+        "the flag is lifted after five hours"
+    );
+    assert!(app.world().get::<TbaDarkness>(room).is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Object spells (#39)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn create_water_fills_a_drink_container() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    let flask = app
+        .world_mut()
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_flask"),
+                name: "a flask".to_owned(),
+                description: "A flask.".to_owned(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            CarriedBy(mage),
+        ))
+        .id();
+
+    cast_and_settle(&mut app, mage, "cast 'create water' flask");
+    assert_eq!(
+        mib_tba::items::effective_value(app.world(), flask, 1),
+        10,
+        "water fills to capacity"
+    );
+    assert_eq!(mib_tba::items::effective_value(app.world(), flask, 2), 0);
+    assert!(
+        mib_tba::items::effective_keywords(app.world(), flask)
+            .split_whitespace()
+            .any(|word| word == "water")
+    );
+    assert_eq!(mib_tba::items::effective_weight(app.world(), flask), 11);
+    let messages = drain_text(&mut app);
+    assert!(
+        messages.iter().any(|line| line.contains("is filled")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn enchant_weapon_gives_a_weapon_hitroll_and_damroll() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    set_level(&mut app, mage, 26);
+    let blade = app
+        .world_mut()
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_blade"),
+                name: "a blade".to_owned(),
+                description: "A blade.".to_owned(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            CarriedBy(mage),
+        ))
+        .id();
+    app.world_mut()
+        .get_mut::<TbaEquipment>(mage)
+        .unwrap()
+        .slots
+        .insert(WearSlot::Wield, blade);
+    let before = combatant_of(&app, mage);
+
+    cast_and_settle(&mut app, mage, "cast 'enchant weapon' blade");
+
+    let over = app
+        .world()
+        .get::<mib_tba::dg::host::DgObjOverride>(blade)
+        .expect("the enchantment is a per-instance override");
+    assert_eq!(over.applies[0], Some((18, 2)), "hitroll +2 at level 26");
+    assert_eq!(over.applies[1], Some((19, 2)), "damroll +2 at level 26");
+    assert!(mib_tba::items::has_extra_flag(
+        app.world(),
+        blade,
+        mib_tba::content::ItemExtraFlag::Magic
+    ));
+    let after = combatant_of(&app, mage);
+    assert_eq!(after.hitroll, before.hitroll + 2);
+    assert_eq!(after.damroll, before.damroll + 2);
+    let messages = drain_text(&mut app);
+    assert!(
+        messages.iter().any(|line| line.contains("glows yellow")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn locate_object_reports_where_a_matching_item_is() {
+    let mut app = test_app();
+    let room = spawn_room(&mut app);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    set_level(&mut app, mage, 6);
+    app.world_mut().spawn((
+        Item {
+            def_id: ItemId::from("tba_item_trinket"),
+            name: "a silver trinket".to_owned(),
+            description: "A trinket.".to_owned(),
+            value: None,
+            tags: Vec::new(),
+            quantity: 1,
+        },
+        CarriedBy(mage),
+    ));
+
+    cast_and_settle(&mut app, mage, "cast 'locate object' trinket");
+    let messages = drain_text(&mut app);
+    assert!(
+        messages
+            .iter()
+            .any(|line| line.contains("silver trinket") && line.contains("carried by Mage")),
+        "{messages:?}"
+    );
+
+    cast_and_settle(&mut app, mage, "cast 'locate object' nothing");
+    let messages = drain_text(&mut app);
+    assert!(
+        messages
+            .iter()
+            .any(|line| line.contains("You sense nothing.")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn animate_dead_turns_a_corpse_into_a_zombie_follower() {
+    let mut app = test_app();
+    let room = tagged_room(&mut app, 3001, &[]);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    let corpse = app
+        .world_mut()
+        .spawn((
+            Item {
+                def_id: ItemId::from("corpse"),
+                name: "the corpse of a goblin".to_owned(),
+                description: "A goblin corpse.".to_owned(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            Location { room },
+            CorpseOf {
+                name: "a goblin".to_owned(),
+                level: 1,
+                class: "warrior".to_owned(),
+            },
+        ))
+        .id();
+
+    cast_and_settle(&mut app, mage, "cast 'animate dead' corpse");
+    assert!(
+        app.world().get_entity(corpse).is_err(),
+        "the corpse is consumed"
+    );
+    let zombie = {
+        let mut query = app.world_mut().query::<(Entity, &Npc, &NpcKey)>();
+        query
+            .iter(app.world())
+            .find(|(_, npc, key)| npc.name == "the zombie" && key.0.as_ref() == "tba_npc_11")
+            .map(|(entity, _, _)| entity)
+    }
+    .expect("a zombie was raised");
+    assert!(
+        app.world().get::<FollowerOwner>(zombie).is_some(),
+        "the zombie follows the caster"
+    );
+}
+
+#[test]
+fn clone_spends_the_entrails_and_spawns_a_copy() {
+    let mut app = test_app();
+    let room = tagged_room(&mut app, 3001, &[]);
+    let mage = spawn_player(&mut app, room, "Mage", "mage", 100);
+    let entrails = app
+        .world_mut()
+        .spawn((
+            Item {
+                def_id: ItemId::from("tba_item_161"),
+                name: "some sacrificial entrails".to_owned(),
+                description: "Entrails.".to_owned(),
+                value: None,
+                tags: Vec::new(),
+                quantity: 1,
+            },
+            CarriedBy(mage),
+        ))
+        .id();
+
+    cast_and_settle(&mut app, mage, "cast 'clone'");
+    assert!(
+        app.world().get_entity(entrails).is_err(),
+        "the reagent is consumed"
+    );
+    let clone = {
+        let mut query = app.world_mut().query::<(Entity, &Npc, &NpcKey)>();
+        query
+            .iter(app.world())
+            .find(|(_, npc, key)| npc.name == "Mage" && key.0.as_ref() == "tba_npc_10")
+            .map(|(entity, _, _)| entity)
+    }
+    .expect("the clone was spawned");
+    assert!(app.world().get::<FollowerOwner>(clone).is_some());
 }

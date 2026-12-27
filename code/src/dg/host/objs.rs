@@ -64,6 +64,9 @@ pub struct DgObjOverride {
     /// `obj->name`, the keyword list `oset alias` sets.
     #[serde(default)]
     pub alias: Option<String>,
+    /// `GET_OBJ_EXTRA` overrides (for example `enchant weapon` on one item).
+    #[serde(default)]
+    pub extra_flags: Option<Vec<ItemExtraFlag>>,
 }
 
 /// The bit number (`ITEM_*`) of an extra flag.
@@ -286,9 +289,12 @@ impl ObjHost for EcsHost<'_> {
     }
 
     fn obj_extra_flagged(&self, obj: Uid, bit: usize) -> bool {
-        self.obj_sources(obj)
-            .and_then(|(def, _)| def)
-            .is_some_and(|def| def.extra_flags.iter().any(|f| item_extra_bit(*f) == bit))
+        self.obj_sources(obj).is_some_and(|(def, over)| {
+            if let Some(flags) = over.and_then(|over| over.extra_flags.as_deref()) {
+                return flags.iter().any(|f| item_extra_bit(*f) == bit);
+            }
+            def.is_some_and(|def| def.extra_flags.iter().any(|f| item_extra_bit(*f) == bit))
+        })
     }
 
     /// The pack carries the affect flags the world files set; the placeholder
@@ -330,7 +336,6 @@ impl ObjHost for EcsHost<'_> {
                 *cell = Some((location, modifier));
             }
         });
-        self.unsupported("obj.apply.effect", "equipment bonuses read the prototype");
     }
 
     /// Kept on the object and read by `WorldHost::keywords`; the pack's own

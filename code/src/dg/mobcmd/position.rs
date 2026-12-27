@@ -173,6 +173,10 @@ pub fn do_sleep(host: &mut EcsHost<'_>, ch: Uid) {
 pub fn do_wake(host: &mut EcsHost<'_>, ch: Uid, argument: &str) {
     let (arg, _) = one_argument(argument);
     let mut myself = false;
+    let asleep = |host: &EcsHost<'_>, uid: Uid| {
+        host.entity(uid)
+            .is_some_and(|entity| crate::affects::is_magically_asleep(host.world, entity))
+    };
     if !arg.is_empty() {
         if position(host, ch) == Position::Sleeping {
             to_char(host, ch, "Maybe you should wake yourself up first.\r\n");
@@ -181,6 +185,8 @@ pub fn do_wake(host: &mut EcsHost<'_>, ch: Uid, argument: &str) {
                 myself = true;
             } else if world::awake(host, vict) {
                 act_vict(host, "$E is already awake.", false, ch, vict, To::Char);
+            } else if asleep(host, vict) {
+                act_vict(host, "You can't wake $M up!", false, ch, vict, To::Char);
             } else if position(host, vict) < Position::Sleeping {
                 act_vict(host, "$E's in pretty bad shape!", false, ch, vict, To::Char);
             } else {
@@ -207,7 +213,9 @@ pub fn do_wake(host: &mut EcsHost<'_>, ch: Uid, argument: &str) {
             return;
         }
     }
-    if position(host, ch) > Position::Sleeping {
+    if asleep(host, ch) {
+        to_char(host, ch, "You can't wake up!\r\n");
+    } else if position(host, ch) > Position::Sleeping {
         to_char(host, ch, "You are already awake...\r\n");
     } else {
         to_char(host, ch, "You awaken, and sit up.\r\n");

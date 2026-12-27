@@ -927,6 +927,35 @@ pub enum SpellKind {
     Create,
     /// Report an item's hidden values (`spell_identify`, `spells.c:299-385`).
     Identify,
+    /// Grant Circle's `AFF_FLYING` (`magic.c:417-422`). The engine's
+    /// `MovementMode` carrier lets the character cross water sectors.
+    Fly,
+    /// Grant Circle's `AFF_WATERWALK` (`magic.c:512-517`).
+    WaterWalk,
+    /// Grant Circle's `AFF_SANCTUARY` (`magic.c:466-473`), halving incoming
+    /// blows of at least 2.
+    Sanctuary,
+    /// Grant Circle's `AFF_PROTECT_EVIL` (`magic.c:459-464`). The flag is
+    /// recorded and visible to scripts; stock tbaMUD has no further consumer.
+    ProtectEvil,
+    /// Install Circle's `AFF_SLEEP` (`magic.c:475-491`): the victim's position
+    /// drops to sleeping and magical wake is refused.
+    Sleep,
+    /// Darken the caster's room for five MUD hours (`magic.c:981-1010`).
+    Darkness,
+    /// Fill a drink container with water (`spells.c:29-55`).
+    CreateWater,
+    /// Make a weapon magical and give its first two apply slots hitroll and
+    /// damroll (`spells.c:387-419`).
+    EnchantWeapon,
+    /// Search the world for a named object (`spells.c:214-249`).
+    LocateObject,
+    /// Raise a corpse into a charmed zombie follower (`spells.c:507-568`,
+    /// `magic.c:736-744`).
+    AnimateDead,
+    /// Consume sacrificial entrails and split off a charmed clone of the
+    /// caster (`spells.c:166-222`, `magic.c:717-735`).
+    Clone,
     /// A spell whose Circle routine is not modelled yet. It is castable (mana
     /// is spent) and reports its [`SpellDef::unsupported`] reason rather than
     /// inventing an effect.
@@ -1186,7 +1215,18 @@ fn spell_issues(spell_id: &SmolStr, spell: &SpellDef) -> Vec<(String, String)> {
         | SpellKind::Summon
         | SpellKind::Charm
         | SpellKind::Identify
-        | SpellKind::Invisibility => {}
+        | SpellKind::Invisibility
+        | SpellKind::Fly
+        | SpellKind::WaterWalk
+        | SpellKind::Sanctuary
+        | SpellKind::ProtectEvil
+        | SpellKind::Sleep
+        | SpellKind::Darkness
+        | SpellKind::CreateWater
+        | SpellKind::EnchantWeapon
+        | SpellKind::LocateObject
+        | SpellKind::AnimateDead
+        | SpellKind::Clone => {}
         SpellKind::Create => {
             if spell.creates.is_none() {
                 issues.push((

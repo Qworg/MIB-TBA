@@ -506,13 +506,13 @@ fn tba_spell_catalog_is_the_circle_catalog() {
             }
         }
     }
-    // #39 is converting the `Utility` set to real kinds; these counts move as
-    // each group lands. Thirteen spells landed so far: the transport, charm
-    // and party groups, then invisibility, the cures, and the object spells.
-    assert_eq!(flagged, 13, "Circle routines still unimplemented (#39)");
+    // Only two spells remain documented `Utility` drops: `control_weather`
+    // (no handler in stock tbaMUD, and the engine derives weather) and
+    // `ventriloquate` (not registered or implemented in stock tbaMUD).
+    assert_eq!(flagged, 2, "Circle routines still unimplemented (#39)");
     assert_eq!(
-        implemented, 41,
-        "modeled kinds: damage/heal/buff/debuff/detect/transport/charm/cure/invisibility/create/identify"
+        implemented, 52,
+        "the #39 groups converted every other catalog entry to a modelled kind"
     );
     assert_eq!(implemented + flagged, TBA_SPELLS);
 

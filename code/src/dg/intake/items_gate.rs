@@ -692,9 +692,9 @@ fn def_of(host: &EcsHost<'_>, item: Entity) -> Option<crate::content::TbaItemDef
         .cloned()
 }
 
-/// Whether the prototype of an item carries an extra flag.
+/// Whether an item carries an extra flag (prototype or per-instance override).
 pub fn has_extra_flag(host: &EcsHost<'_>, item: Entity, flag: ItemExtraFlag) -> bool {
-    def_of(host, item).is_some_and(|def| def.extra_flags.contains(&flag))
+    crate::items::has_extra_flag(host.world, item, flag)
 }
 
 /// The short description of an item.

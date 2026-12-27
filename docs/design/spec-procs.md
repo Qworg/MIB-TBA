@@ -182,11 +182,11 @@ rules. They stay in `tba.npc_stats` and `mib_tba::combat`. No stdlib change.
   stdlib `Followers` primitive), and practice/guild (a persisted
   `TbaPractice` counter + per-spell/skill percentages, with the level-up
   practice grant).
-- **Shipped in TBA (spells):** thirteen of the twenty-six unimplemented Circle
-  spells now have real effects (transport, charm, party, invisibility, the
-  cures, `create food`, `identify`). The remaining thirteen need four engine
-  seams, filed as [MIB#36](https://github.com/Qworg/MIB/issues/36); the other
-  nine are pack work.
+- **Shipped in TBA (spells):** fifty-two of the fifty-four Circle spells now
+  have real effects, including transport, charm, party, invisibility, the cures
+  and the #39 group (movement wards, sanctuary, sleep, darkness, object spells,
+  `animate dead` and `clone`). Only `control_weather` and `ventriloquate` remain
+  documented `Utility` drops because stock tbaMUD does not implement them.
 
 ## Suggested cross-repo split
 
