@@ -427,6 +427,7 @@ impl Plugin for TbaPlugin {
                 // them, so the carriers are current by the end of the frame.
                 crate::stealth::sync_concealment,
                 crate::stealth::sync_perception,
+                crate::affects::sync_movement_mode,
             )
                 .chain()
                 .in_set(TbaGame::Equipment),

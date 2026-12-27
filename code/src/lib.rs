@@ -24,6 +24,7 @@
 //! [`TbaContent`] resource; [`TbaPlugin`] adds the systems that read it: zone
 //! resets, aggro, Circle combat, the genre commands and the DG script runtime.
 
+pub mod affects;
 pub mod bank;
 pub mod body;
 pub mod carry;
@@ -57,6 +58,12 @@ pub mod visibility;
 pub mod zones;
 
 pub mod prelude {
+    pub use crate::affects::{
+        TbaDarkness, TbaSpellAffects, cast_darkness, clear_sleep, grant_flying, grant_protect_evil,
+        grant_sanctuary, grant_sleep, grant_water_walk, has_movement_affect, has_sanctuary,
+        is_magically_asleep, reduce_damage, sanctuary_reduction, sync_movement_mode,
+        tick_room_darkness, tick_spell_affects,
+    };
     pub use crate::clock::{
         MONTH_NAMES, WEEKDAYS, apply_night_darkness, handle_time_command, ordinal_suffix,
         time_report,

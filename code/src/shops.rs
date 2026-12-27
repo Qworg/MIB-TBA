@@ -682,6 +682,7 @@ pub fn handle_shop_commands(
         players,
         progress,
         carried: _,
+        room_items: _,
     } = &actors;
 
     for msg in reader.read() {

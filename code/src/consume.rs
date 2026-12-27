@@ -151,24 +151,24 @@ fn empty(values: [i32; 4]) -> bool {
 
 /// `name_from_drinkcon`: drop the liquid's alias word from the container's
 /// keyword list when its last drop is gone.
-fn remove_liquid_name(host: &mut EcsHost<'_>, entity: Entity, values: [i32; 4]) {
+fn remove_liquid_name(world: &mut World, entity: Entity, values: [i32; 4]) {
     let liq = liquid_index(values);
-    let current = effective_keywords(host.world, entity);
+    let current = effective_keywords(world, entity);
     let kept: Vec<&str> = current
         .split_whitespace()
         .filter(|word| !word.eq_ignore_ascii_case(DRINK_NAMES[liq]))
         .collect();
     let next = kept.join(" ");
     if next != current {
-        set_effective_keywords(host.world, entity, &next);
+        set_effective_keywords(world, entity, &next);
     }
 }
 
 /// `name_to_drinkcon`: append the liquid's alias word to the container's
 /// keyword list.
-fn add_liquid_name(host: &mut EcsHost<'_>, entity: Entity, liquid: usize) {
+fn add_liquid_name(world: &mut World, entity: Entity, liquid: usize) {
     let name = DRINK_NAMES[liquid.min(DRINK_NAMES.len() - 1)];
-    let current = effective_keywords(host.world, entity);
+    let current = effective_keywords(world, entity);
     if current
         .split_whitespace()
         .any(|word| word.eq_ignore_ascii_case(name))
@@ -180,14 +180,50 @@ fn add_liquid_name(host: &mut EcsHost<'_>, entity: Entity, liquid: usize) {
     } else {
         format!("{} {name}", current.trim())
     };
-    set_effective_keywords(host.world, entity, &next);
+    set_effective_keywords(world, entity, &next);
 }
 
 /// `weight_change_object(obj, delta)` for a limited container: its own weight
 /// changes by `delta`, never below zero.
-fn change_weight(host: &mut EcsHost<'_>, entity: Entity, delta: i32) {
-    let current = effective_weight(host.world, entity);
-    set_effective_weight(host.world, entity, current.saturating_add(delta).max(0));
+fn change_weight(world: &mut World, entity: Entity, delta: i32) {
+    let current = effective_weight(world, entity);
+    set_effective_weight(world, entity, current.saturating_add(delta).max(0));
+}
+
+/// `spell_create_water` (`spells.c:29-55`): fill a drink container with water.
+/// Returns whether the "`$p` is filled." line should be shown (the slime
+/// conversion and an already-full container are silent).
+pub fn spell_create_water(world: &mut World, item: Entity) -> bool {
+    let kind = world.get::<Item>(item).and_then(|entry| {
+        world
+            .get_resource::<TbaContent>()?
+            .items
+            .get(&entry.def_id)
+            .map(|def| def.kind)
+    });
+    if kind != Some(TbaItemKind::DrinkContainer) {
+        return false;
+    }
+    let values = effective_values(world, item).unwrap_or([0; 4]);
+    if values[2] != 0 && values[1] != 0 {
+        // A non-water liquid is turned into slime, keeping its volume.
+        remove_liquid_name(world, item, values);
+        set_effective_value(world, item, 2, 9);
+        add_liquid_name(world, item, 9);
+        return false;
+    }
+    let water = (values[0] - values[1]).max(0);
+    if water <= 0 {
+        return false;
+    }
+    if values[1] >= 0 {
+        remove_liquid_name(world, item, values);
+    }
+    set_effective_value(world, item, 2, 0);
+    set_effective_value(world, item, 1, values[1].saturating_add(water));
+    add_liquid_name(world, item, 0);
+    change_weight(world, item, water);
+    true
 }
 
 /// `do_eat`; `taste` nibbles instead.
@@ -420,7 +456,7 @@ pub fn do_drink(host: &mut EcsHost<'_>, ch: Entity, args: &str, sip: bool) {
     }
     if limited_container {
         let weight = amount.min(effective_weight(host.world, temp_entity));
-        change_weight(host, temp_entity, -weight);
+        change_weight(host.world, temp_entity, -weight);
     }
     gain_condition(
         host.world,
@@ -464,7 +500,7 @@ pub fn do_drink(host: &mut EcsHost<'_>, ch: Entity, args: &str, sip: bool) {
         let left = values[1].saturating_sub(amount);
         set_effective_value(host.world, temp_entity, 1, left);
         if left <= 0 {
-            remove_liquid_name(host, temp_entity, values);
+            remove_liquid_name(host.world, temp_entity, values);
             set_effective_value(host.world, temp_entity, 2, 0);
             set_effective_value(host.world, temp_entity, 3, 0);
         }
@@ -548,11 +584,11 @@ pub fn do_pour(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
         tell(host.world, ch, &format!("You empty {}.", host.name(from)));
         let amount = from_values[1].max(0);
         change_weight(
-            host,
+            host.world,
             from_entity,
             -amount.min(effective_weight(host.world, from_entity)),
         );
-        remove_liquid_name(host, from_entity, from_values);
+        remove_liquid_name(host.world, from_entity, from_values);
         set_effective_value(host.world, from_entity, 1, 0);
         set_effective_value(host.world, from_entity, 2, 0);
         set_effective_value(host.world, from_entity, 3, 0);
@@ -596,7 +632,7 @@ pub fn do_pour(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
         &format!("You pour the {liquid} into the {arg2}."),
     );
     if empty(to_values) {
-        add_liquid_name(host, to_entity, liquid_index(from_values));
+        add_liquid_name(host.world, to_entity, liquid_index(from_values));
     }
     set_effective_value(host.world, to_entity, 2, from_values[2]);
     let room = to_values[0].saturating_sub(to_values[1]);
@@ -615,12 +651,12 @@ pub fn do_pour(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
     if let Some(left) = from_left {
         set_effective_value(host.world, from_entity, 1, left);
         change_weight(
-            host,
+            host.world,
             from_entity,
             -amount.min(effective_weight(host.world, from_entity)),
         );
         if left <= 0 {
-            remove_liquid_name(host, from_entity, from_values);
+            remove_liquid_name(host.world, from_entity, from_values);
             set_effective_value(host.world, from_entity, 2, 0);
             set_effective_value(host.world, from_entity, 3, 0);
         }
@@ -628,7 +664,7 @@ pub fn do_pour(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
     if from_values[3] != 0 || to_values[3] != 0 {
         set_effective_value(host.world, to_entity, 3, 1);
     }
-    change_weight(host, to_entity, amount);
+    change_weight(host.world, to_entity, amount);
 }
 
 /// `do_pour` with `SCMD_FILL`: `fill <container> <fountain>`.
@@ -743,7 +779,7 @@ pub fn do_fill(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
         &[],
     );
     if empty(to_values) {
-        add_liquid_name(host, to_entity, liquid_index(from_values));
+        add_liquid_name(host.world, to_entity, liquid_index(from_values));
     }
     set_effective_value(host.world, to_entity, 2, from_values[2]);
     let room = to_values[0].saturating_sub(to_values[1]);
@@ -762,12 +798,12 @@ pub fn do_fill(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
     if let Some(left) = from_left {
         set_effective_value(host.world, from_entity, 1, left);
         change_weight(
-            host,
+            host.world,
             from_entity,
             -amount.min(effective_weight(host.world, from_entity)),
         );
         if left <= 0 {
-            remove_liquid_name(host, from_entity, from_values);
+            remove_liquid_name(host.world, from_entity, from_values);
             set_effective_value(host.world, from_entity, 2, 0);
             set_effective_value(host.world, from_entity, 3, 0);
         }
@@ -775,7 +811,7 @@ pub fn do_fill(host: &mut EcsHost<'_>, ch: Entity, args: &str) {
     if from_values[3] != 0 || to_values[3] != 0 {
         set_effective_value(host.world, to_entity, 3, 1);
     }
-    change_weight(host, to_entity, amount);
+    change_weight(host.world, to_entity, amount);
 }
 
 /// The held object or the carried object matching `arg`, as `do_use` finds

@@ -118,6 +118,7 @@ pub fn hourly_conditions(world: &mut World) {
     }
     // `affect_update` runs immediately before `point_update` each MUD hour.
     crate::poison::tick_hours(world, hours);
+    crate::affects::tick_room_darkness(world, hours);
 }
 
 /// Whether a player is too hungry or thirsty to recover at the full rate.

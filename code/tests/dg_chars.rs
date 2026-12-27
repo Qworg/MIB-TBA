@@ -1601,7 +1601,7 @@ fn spells_without_a_pack_effect_are_counted() {
         host.magic_call_magic(a, Some(a), None, 20, 10); // detect magic
         host.magic_call_magic(a, Some(a), None, 19, 10); // detect invisibility: true sight
     });
-    assert_eq!(count(&app, "magic_spell_inert"), 2);
+    assert_eq!(count(&app, "magic_spell_inert"), 1);
     assert!(
         app.world()
             .get::<mib_tba::stealth::TbaTrueSight>(alice)

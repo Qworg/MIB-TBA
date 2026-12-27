@@ -44,6 +44,9 @@ pub struct ActorView<'w, 's> {
     pub progress: Query<'w, 's, &'static TbaProgress>,
     /// The items the character carries.
     pub carried: Query<'w, 's, (Entity, &'static Item, &'static CarriedBy)>,
+    /// The items lying in rooms, for room-object spell targets and location
+    /// queries.
+    pub room_items: Query<'w, 's, (Entity, &'static Item, &'static Location)>,
 }
 
 /// The non-player characters in a room: their identity, their room and their

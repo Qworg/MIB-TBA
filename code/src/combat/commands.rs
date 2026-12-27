@@ -186,6 +186,7 @@ pub fn handle_combat_commands(
         players,
         progress: _,
         carried: _,
+        room_items: _,
     } = &actors;
     let NpcView { npcs, keys, rooms } = &npc_view;
     let empty = TbaContent::default();

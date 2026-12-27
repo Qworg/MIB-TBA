@@ -34,8 +34,10 @@
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    CarriedBy, InParty, Item, ItemDef, ItemId, ItemsSection, LoadedContent, Location, NpcId,
-    NpcKey, Party, Player, PlayerDefeated, SessionState, spawn_item_carried_by_entity,
+    CarriedBy, ContainedBy, ContainerContents, CorpseOf, FollowerOwner, InParty, Item, ItemDef,
+    ItemId, ItemIndex, ItemsSection, LoadedContent, Location, Npc, NpcId, NpcKey, Party, Player,
+    PlayerDefeated, Room, SessionState, claim_follower, find_autonomy_def, find_npc_def,
+    set_following, spawn_item_carried_by_entity, spawn_npc_with_autonomy,
 };
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -49,7 +51,8 @@ use crate::combat::{
     mag_savingthrow,
 };
 use crate::content::{
-    AffectDef, NpcBehaviour, Position, SaveEffect, SpellDef, SpellKind, SpellTarget,
+    AffectDef, ItemExtraFlag, NpcBehaviour, Position, SaveEffect, SpellDef, SpellKind, SpellTarget,
+    TbaItemKind,
 };
 use crate::module::TbaContent;
 use crate::skills::{MSG_NO_PK, MSG_PROTECTED, npc_behaviour_contains, room_is_peaceful};
@@ -276,7 +279,10 @@ pub(crate) fn cast_spell_id(content: &TbaContent, line: &str) -> Option<SmolStr>
 /// engine folds both into the `Damage`/`Debuff` kinds (the spells whose Circle
 /// routine only ever lands on someone else).
 fn is_hostile(spell: &SpellDef) -> bool {
-    matches!(spell.kind, SpellKind::Damage | SpellKind::Debuff)
+    matches!(
+        spell.kind,
+        SpellKind::Damage | SpellKind::Debuff | SpellKind::Sleep
+    )
 }
 
 /// Whether a `detect` spell is true sight: it reveals concealed occupants
@@ -347,6 +353,28 @@ fn stdlib_item_def(loaded: Option<&LoadedContent>, id: &ItemId) -> Option<ItemDe
     None
 }
 
+/// `isname_obj` (`spells.c:166-212`): a case-insensitive search word inside a
+/// keyword list, matching at the start or after a space (not inside a word).
+fn locate_keyword_matches(search: &str, list: &str) -> bool {
+    let needle = search.to_lowercase();
+    let haystack = list.to_lowercase();
+    let Some(position) = haystack.find(&needle) else {
+        return false;
+    };
+    position == 0 || haystack.as_bytes().get(position.wrapping_sub(1)) == Some(&b' ')
+}
+
+/// The display name used for a found item's holder.
+fn locate_owner(world: &World, entity: Entity) -> String {
+    if let Some(player) = world.get::<Player>(entity) {
+        return player.name.clone();
+    }
+    if let Some(npc) = world.get::<Npc>(entity) {
+        return npc.name.clone();
+    }
+    "someone".to_owned()
+}
+
 /// The carried items a script's cast resolves an object target against.
 ///
 /// The script path's `SystemState` tuple is already at the engine's 16-element
@@ -393,14 +421,18 @@ fn resolve_target(
     combatants: &Query<&mut TbaCombatant>,
 ) -> ResolvedTarget {
     let (class, level) = victim_class_level(entity, content, &actors.progress, &npcs.keys);
-    let item_def_id = actors
-        .carried
-        .get(entity)
-        .ok()
-        .map(|(_, item, _)| item.def_id.clone());
+    let item_from_carried = actors.carried.get(entity).ok().map(|(_, item, _)| item);
+    let item_from_room = actors.room_items.get(entity).ok().map(|(_, item, _)| item);
+    let item_def_id = item_from_carried
+        .or(item_from_room)
+        .map(|item| item.def_id.clone());
+    let name = item_from_carried
+        .or(item_from_room)
+        .map(|item| item.name.clone())
+        .unwrap_or_else(|| entity_name(entity, &actors.players, &npcs.npcs));
     ResolvedTarget {
         entity,
-        name: entity_name(entity, &actors.players, &npcs.npcs),
+        name,
         is_player: actors.players.get(entity).is_ok(),
         is_npc: npcs.npcs.get(entity).is_ok(),
         class,
@@ -483,6 +515,9 @@ pub(crate) struct CastPlan<'a> {
     /// The mana the cast costs.
     pub cost: u32,
     pub room: Option<Entity>,
+    /// The argument after the spell name, when the spell needs one without
+    /// resolving an entity (locate object).
+    pub argument: Option<String>,
     /// The targets, in the order the effects apply, already resolved.
     pub targets: Vec<ResolvedTarget>,
 }
@@ -516,7 +551,7 @@ pub(crate) fn plan_cast<'a>(
         sessions: _,
         players,
         progress,
-        carried: _,
+        ..
     } = actors;
     // The view keeps its own name (the plan hands it on); the inner query is
     // unpacked under another one.
@@ -636,19 +671,29 @@ pub(crate) fn plan_cast<'a>(
             }
             members
         }
-        // `TAR_OBJ_INV`: a carried item, found by name.
+        // `TAR_OBJ_INV` / `TAR_OBJ_ROOM`: a carried item first, then an item
+        // lying in the caster's room.
         SpellTarget::Object => {
             let Some(name) = target_arg.as_deref() else {
                 return CastOutcome::Denied("On what should the spell be cast?".to_owned());
             };
             let needle = name.to_lowercase();
-            let found = actors
+            let carried = actors
                 .carried
                 .iter()
                 .find(|(_, item, carried)| {
                     carried.0 == session && item.name.to_lowercase().contains(&needle)
                 })
                 .map(|(entity, _, _)| entity);
+            let found = carried.or_else(|| {
+                actors
+                    .room_items
+                    .iter()
+                    .find(|(_, item, location)| {
+                        Some(location.room) == room && item.name.to_lowercase().contains(&needle)
+                    })
+                    .map(|(entity, _, _)| entity)
+            });
             match found {
                 Some(target) => vec![target],
                 None => {
@@ -741,6 +786,7 @@ pub(crate) fn plan_cast<'a>(
         caster_level,
         cost,
         room,
+        argument: target_arg.clone(),
         targets,
     })
 }
@@ -775,6 +821,7 @@ pub fn handle_cast_command(
     mut commands: Commands,
     mut output: MessageWriter<OutputEvent>,
     poisoned: Query<&'static crate::poison::TbaPoison>,
+    affects: Query<&'static crate::affects::TbaSpellAffects>,
     context: CastContext<'_, '_>,
 ) {
     // The views are this system's own access. The free functions below keep
@@ -785,6 +832,7 @@ pub fn handle_cast_command(
         players,
         progress: _,
         carried: _,
+        room_items: _,
     } = &actors;
     // The view keeps its own name; the inner query is unpacked under another
     // one so `plan_cast` can still be handed the view.
@@ -842,6 +890,7 @@ pub fn handle_cast_command(
             caster_level,
             cost,
             room,
+            argument,
             targets,
         } = plan;
         let spell_name = spell.name.clone();
@@ -877,6 +926,7 @@ pub fn handle_cast_command(
             spell_id: &spell_id,
             spell,
             room,
+            argument: argument.as_deref(),
             actor_name: &actor_name,
             caster_hears: true,
             defer_despawn: false,
@@ -914,6 +964,7 @@ pub fn handle_cast_command(
                 &mut npc_defeated,
                 &mut damage_events,
                 &poisoned,
+                &affects,
             );
         }
 
@@ -931,6 +982,8 @@ struct Cast<'a> {
     spell_id: &'a SmolStr,
     spell: &'a SpellDef,
     room: Option<Entity>,
+    /// The pre-resolution argument (locate object's search string).
+    argument: Option<&'a str>,
     actor_name: &'a str,
     /// Whether the caster is told what happens: false for a script's cast by
     /// a mob or the room and object proxies, which have no connection.
@@ -971,6 +1024,7 @@ fn apply_spell_to_target(
     npc_defeated: &mut MessageWriter<NpcDefeated>,
     damage_events: &mut MessageWriter<TbaDamage>,
     poisoned_query: &Query<&'static crate::poison::TbaPoison>,
+    affects_query: &Query<&'static crate::affects::TbaSpellAffects>,
 ) {
     let Cast {
         content,
@@ -980,6 +1034,7 @@ fn apply_spell_to_target(
         spell_id,
         spell,
         room,
+        argument,
         actor_name,
         caster_hears,
         defer_despawn,
@@ -1006,6 +1061,10 @@ fn apply_spell_to_target(
         )
     };
     if saved && spell.save == SaveEffect::Negate {
+        if spell.kind == SpellKind::Sleep {
+            // Circle's sleep saving throw returns silently (`magic.c:479-481`).
+            return;
+        }
         if resolved.is_player {
             output.write(text(target, format!("You resist the {spell_name}.")));
         }
@@ -1042,6 +1101,8 @@ fn apply_spell_to_target(
             } else {
                 rolled
             };
+            let damage =
+                crate::affects::sanctuary_reduction(affects_query.get(target).ok(), damage);
             if let Ok(mut victim) = combatants.get_mut(target) {
                 if !victim.is_alive() {
                     return;
@@ -1425,6 +1486,463 @@ fn apply_spell_to_target(
                 }
             });
         }
+        SpellKind::Fly => {
+            let rounds = affect_rounds(spell, caster_level);
+            let target_entity = target;
+            commands.queue(move |world: &mut World| {
+                crate::affects::grant_flying(world, target_entity, rounds);
+            });
+            if resolved.is_player {
+                output.write(text(target, "You float above the ground."));
+            }
+        }
+        SpellKind::WaterWalk => {
+            let rounds = affect_rounds(spell, caster_level);
+            let target_entity = target;
+            commands.queue(move |world: &mut World| {
+                crate::affects::grant_water_walk(world, target_entity, rounds);
+            });
+            if resolved.is_player {
+                output.write(text(target, "You feel webbing between your toes."));
+            }
+        }
+        SpellKind::Sanctuary => {
+            let rounds = affect_rounds(spell, caster_level);
+            let target_entity = target;
+            commands.queue(move |world: &mut World| {
+                crate::affects::grant_sanctuary(world, target_entity, rounds);
+            });
+            if resolved.is_player {
+                output.write(text(target, "A white aura momentarily surrounds you."));
+            }
+            if let Some(room) = room {
+                broadcast(
+                    players,
+                    room,
+                    target,
+                    output,
+                    &format!("{target_name} is surrounded by a white aura."),
+                );
+            }
+        }
+        SpellKind::ProtectEvil => {
+            let rounds = affect_rounds(spell, caster_level);
+            let target_entity = target;
+            commands.queue(move |world: &mut World| {
+                crate::affects::grant_protect_evil(world, target_entity, rounds);
+            });
+            if resolved.is_player {
+                output.write(text(target, "You feel invulnerable!"));
+            }
+        }
+        SpellKind::Sleep => {
+            if resolved.key.as_ref().is_some_and(|key| {
+                content
+                    .npc_stats
+                    .get(key)
+                    .is_some_and(|stats| stats.behaviour.contains(&NpcBehaviour::NoSleep))
+            }) {
+                return;
+            }
+            if affects_query
+                .get(target)
+                .is_ok_and(|affects| affects.sleep > 0)
+            {
+                return;
+            }
+            let was_awake = combatants
+                .get(target)
+                .is_ok_and(|combatant| combatant.position > Position::Sleeping);
+            let rounds = affect_rounds(spell, caster_level);
+            let target_entity = target;
+            commands.queue(move |world: &mut World| {
+                crate::affects::grant_sleep(world, target_entity, rounds);
+                if let Some(mut combatant) = world.get_mut::<TbaCombatant>(target_entity)
+                    && combatant.position > Position::Sleeping
+                {
+                    combatant.position = Position::Sleeping;
+                }
+            });
+            if was_awake {
+                if resolved.is_player {
+                    output.write(text(target, "You feel very sleepy...  Zzzz......"));
+                }
+                if let Some(room) = room {
+                    broadcast(
+                        players,
+                        room,
+                        target,
+                        output,
+                        &format!("{target_name} goes to sleep."),
+                    );
+                }
+            }
+        }
+        SpellKind::Darkness => {
+            let Some(room) = room else {
+                tell_caster(output, caster_hears, session, "You failed!".to_owned());
+                return;
+            };
+            let caster = session;
+            let caster_name = actor_name.to_owned();
+            commands.queue(move |world: &mut World| {
+                if crate::affects::cast_darkness(world, room) {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "You cast a shroud of darkness upon the area.",
+                    );
+                    crate::dg::out::send_to_room(
+                        world,
+                        room,
+                        &format!("{caster_name} casts a shroud of darkness upon this area."),
+                        &[caster],
+                    );
+                } else {
+                    crate::dg::out::send_to_char(world, caster, "You failed!");
+                }
+            });
+        }
+        SpellKind::CreateWater => {
+            let target_item = target;
+            let caster = session;
+            commands.queue(move |world: &mut World| {
+                if crate::dg::intake::items::consume::spell_create_water(world, target_item)
+                    && let Some(name) = world.get::<Item>(target_item).map(|item| item.name.clone())
+                {
+                    crate::dg::out::send_to_char(world, caster, &format!("{name} is filled."));
+                }
+            });
+        }
+        SpellKind::EnchantWeapon => {
+            let target_item = target;
+            let caster = session;
+            let level = caster_level;
+            commands.queue(move |world: &mut World| {
+                let Some(def_id) = world
+                    .get::<Item>(target_item)
+                    .map(|item| item.def_id.clone())
+                else {
+                    return;
+                };
+                let Some(def) = world
+                    .get_resource::<TbaContent>()
+                    .and_then(|content| content.items.get(&def_id).cloned())
+                else {
+                    return;
+                };
+                if def.kind != TbaItemKind::Weapon
+                    || crate::items::has_extra_flag(world, target_item, ItemExtraFlag::Magic)
+                    || crate::items::item_has_any_apply(world, target_item)
+                {
+                    return;
+                }
+                let alignment = world
+                    .get::<crate::combat::TbaAlignment>(caster)
+                    .map_or(0, |alignment| alignment.0);
+                let mut flags = crate::items::effective_extra_flags(world, target_item);
+                flags.push(ItemExtraFlag::Magic);
+                let glow = if alignment >= crate::combat::GOOD_ALIGNMENT {
+                    flags.push(ItemExtraFlag::AntiEvil);
+                    "blue"
+                } else if alignment <= crate::combat::EVIL_ALIGNMENT {
+                    flags.push(ItemExtraFlag::AntiGood);
+                    "red"
+                } else {
+                    "yellow"
+                };
+                crate::items::set_effective_extra_flags(world, target_item, flags);
+                let hit_bonus = i8::try_from(1 + i32::from(level >= 18)).unwrap_or(1);
+                let dam_bonus = i8::try_from(1 + i32::from(level >= 20)).unwrap_or(1);
+                crate::items::set_effective_apply(world, target_item, 0, Some((18, hit_bonus)));
+                crate::items::set_effective_apply(world, target_item, 1, Some((19, dam_bonus)));
+                if let Some(name) = world.get::<Item>(target_item).map(|item| item.name.clone()) {
+                    let name = {
+                        let mut chars = name.chars();
+                        match chars.next() {
+                            Some(first) => {
+                                first.to_uppercase().collect::<String>() + chars.as_str()
+                            }
+                            None => String::new(),
+                        }
+                    };
+                    crate::dg::out::send_to_char(world, caster, &format!("{name} glows {glow}."));
+                }
+            });
+        }
+        SpellKind::LocateObject => {
+            let needle = argument.unwrap_or("").trim().to_lowercase();
+            let caster = session;
+            let hears = caster_hears;
+            let level = caster_level;
+            commands.queue(move |world: &mut World| {
+                if !hears {
+                    return;
+                }
+                if needle.is_empty() {
+                    crate::dg::out::send_to_char(world, caster, "You sense nothing.");
+                    return;
+                }
+                let limit = usize::try_from(level / 2).unwrap_or(0);
+                let mut entities: Vec<Entity> = match world.get_resource::<ItemIndex>() {
+                    Some(index) => index.map.values().flatten().copied().collect(),
+                    None => {
+                        let mut query = world.query_filtered::<Entity, With<Item>>();
+                        query.iter(world).collect()
+                    }
+                };
+                entities.sort_by_key(|entity| entity.to_bits());
+                let mut lines: Vec<String> = Vec::new();
+                for entity in entities {
+                    if lines.len() >= limit {
+                        break;
+                    }
+                    let Some(name) = world.get::<Item>(entity).map(|item| item.name.clone()) else {
+                        continue;
+                    };
+                    let keywords = crate::items::effective_keywords(world, entity);
+                    if !locate_keyword_matches(&needle, &keywords) {
+                        continue;
+                    }
+                    let mut line = {
+                        let mut chars = name.chars();
+                        match chars.next() {
+                            Some(first) => {
+                                first.to_uppercase().collect::<String>() + chars.as_str()
+                            }
+                            None => String::new(),
+                        }
+                    };
+                    let worn_by = world
+                        .query::<(Entity, &crate::equipment::TbaEquipment)>()
+                        .iter(world)
+                        .find(|(_, equipment)| equipment.slots.values().any(|item| *item == entity))
+                        .map(|(holder, _)| holder);
+                    let location = if let Some(holder) = worn_by {
+                        format!(" is being worn by {}.", locate_owner(world, holder))
+                    } else if let Some(holder) = world.get::<CarriedBy>(entity).map(|c| c.0) {
+                        format!(" is being carried by {}.", locate_owner(world, holder))
+                    } else if let Some(container) = world.get::<ContainedBy>(entity).map(|c| c.0) {
+                        let container_name = world
+                            .get::<Item>(container)
+                            .map(|item| item.name.clone())
+                            .unwrap_or_else(|| "something".to_owned());
+                        format!(" is in {container_name}.")
+                    } else if let Some(room) = world.get::<Location>(entity).map(|l| l.room) {
+                        let room_name = world
+                            .get::<Room>(room)
+                            .map(|room| room.name.clone())
+                            .unwrap_or_else(|| "an unknown room".to_owned());
+                        format!(" is in {room_name}.")
+                    } else {
+                        "'s location is uncertain.".to_owned()
+                    };
+                    line.push_str(&location);
+                    lines.push(line);
+                }
+                if lines.is_empty() {
+                    crate::dg::out::send_to_char(world, caster, "You sense nothing.");
+                } else {
+                    for line in lines {
+                        crate::dg::out::send_to_char(world, caster, &line);
+                    }
+                }
+            });
+        }
+        SpellKind::AnimateDead => {
+            let target_item = target;
+            let caster = session;
+            let room_entity = room;
+            let fail_roll = rng.range(0, 101);
+            let fail_index = rng.range(2, 6);
+            commands.queue(move |world: &mut World| {
+                let is_corpse = world.get::<CorpseOf>(target_item).is_some()
+                    || world
+                        .get::<Item>(target_item)
+                        .is_some_and(|item| item.def_id.as_ref() == "corpse");
+                if !is_corpse {
+                    crate::dg::out::send_to_char(world, caster, "There is no corpse!");
+                    return;
+                }
+                if world.get::<FollowerOwner>(caster).is_some() {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "You are too giddy to have any followers!",
+                    );
+                    return;
+                }
+                const FAILS: [&str; 8] = [
+                    "",
+                    "There are no such creatures.",
+                    "Uh oh...",
+                    "Oh dear.",
+                    "Gosh durnit!",
+                    "The elements resist!",
+                    "You failed.",
+                    "There is no corpse!",
+                ];
+                if fail_roll < 10 {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        FAILS
+                            .get(usize::try_from(fail_index).unwrap_or(0))
+                            .copied()
+                            .unwrap_or("You failed."),
+                    );
+                    return;
+                }
+                let Some(room) = room_entity else {
+                    return;
+                };
+                let zombie_id = NpcId::from("tba_npc_11");
+                let Some(def) = find_npc_def(world, &zombie_id) else {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "You don't quite remember how to make that creature.",
+                    );
+                    return;
+                };
+                let autonomy = find_autonomy_def(world, &zombie_id);
+                let zombie =
+                    spawn_npc_with_autonomy(world, Some(room), &zombie_id, &def, autonomy.as_ref());
+                if let Some(account) = world.get::<Player>(caster).map(|player| player.account_id) {
+                    let owner = world
+                        .get::<Player>(caster)
+                        .map(|player| player.name.clone())
+                        .unwrap_or_default();
+                    if claim_follower(world, zombie, account, &owner) {
+                        set_following(world, zombie, true);
+                    }
+                }
+                let contents: Vec<Entity> = world
+                    .get::<ContainerContents>(target_item)
+                    .map(|contents| contents.entities().to_vec())
+                    .unwrap_or_default();
+                for item in contents {
+                    if let Ok(mut entity) = world.get_entity_mut(item) {
+                        entity.remove::<ContainedBy>();
+                        entity.insert(CarriedBy(zombie));
+                    }
+                }
+                world.despawn(target_item);
+                let caster_name = world
+                    .get::<Player>(caster)
+                    .map(|player| player.name.clone())
+                    .unwrap_or_else(|| "someone".to_owned());
+                crate::dg::out::send_to_room(
+                    world,
+                    room,
+                    &format!("{caster_name} animates a corpse!"),
+                    &[caster],
+                );
+            });
+        }
+        SpellKind::Clone => {
+            let caster = session;
+            let room_entity = room;
+            let fail_index = rng.range(2, 6);
+            let material_fail = rng.range(0, 2);
+            commands.queue(move |world: &mut World| {
+                let material = {
+                    let mut query = world.query::<(Entity, &Item, &CarriedBy)>();
+                    query
+                        .iter(world)
+                        .find(|(_, item, carried)| {
+                            carried.0 == caster && item.def_id.as_ref() == "tba_item_161"
+                        })
+                        .map(|(entity, _, _)| entity)
+                };
+                const MATERIAL_FAILS: [&str; 3] = [
+                    "A wart sprouts on your nose.",
+                    "Your hair falls out in clumps.",
+                    "A huge corn develops on your big toe.",
+                ];
+                const FAILS: [&str; 8] = [
+                    "",
+                    "There are no such creatures.",
+                    "Uh oh...",
+                    "Oh dear.",
+                    "Gosh durnit!",
+                    "The elements resist!",
+                    "You failed.",
+                    "There is no corpse!",
+                ];
+                let Some(material) = material else {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        MATERIAL_FAILS
+                            .get(usize::try_from(material_fail).unwrap_or(0))
+                            .copied()
+                            .unwrap_or("A wart sprouts on your nose."),
+                    );
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        FAILS
+                            .get(usize::try_from(fail_index).unwrap_or(0))
+                            .copied()
+                            .unwrap_or("You failed."),
+                    );
+                    return;
+                };
+                if world.get_entity(material).is_err() {
+                    return;
+                }
+                {
+                    world.despawn(material);
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "A puff of smoke rises from your pack.",
+                    );
+                }
+                if world.get::<FollowerOwner>(caster).is_some() {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "You are too giddy to have any followers!",
+                    );
+                    return;
+                }
+                let Some(room) = room_entity else {
+                    return;
+                };
+                let clone_id = NpcId::from("tba_npc_10");
+                let Some(def) = find_npc_def(world, &clone_id) else {
+                    crate::dg::out::send_to_char(
+                        world,
+                        caster,
+                        "You don't quite remember how to make that creature.",
+                    );
+                    return;
+                };
+                let autonomy = find_autonomy_def(world, &clone_id);
+                let clone =
+                    spawn_npc_with_autonomy(world, Some(room), &clone_id, &def, autonomy.as_ref());
+                let caster_name = world
+                    .get::<Player>(caster)
+                    .map(|player| player.name.clone())
+                    .unwrap_or_else(|| "someone".to_owned());
+                if let Some(mut npc) = world.get_mut::<Npc>(clone) {
+                    npc.name = caster_name.clone();
+                }
+                if let Some(account) = world.get::<Player>(caster).map(|player| player.account_id)
+                    && claim_follower(world, clone, account, &caster_name)
+                {
+                    set_following(world, clone, true);
+                }
+                crate::dg::out::send_to_room(
+                    world,
+                    room,
+                    &format!("{caster_name} magically divides!"),
+                    &[caster],
+                );
+            });
+        }
         SpellKind::Utility => {
             // Issue #7: an unmodelled Circle routine is explicit, never
             // a silent no-op. The mana was already spent above.
@@ -1528,6 +2046,7 @@ pub fn cast_spell_at_level(
         MessageWriter<'w, TbaDamage>,
         Query<'w, 's, &'static crate::dg::chardata::TbaNpcPurse>,
         Query<'w, 's, &'static crate::poison::TbaPoison>,
+        Query<'w, 's, &'static crate::affects::TbaSpellAffects>,
     );
 
     world.init_resource::<TbaRng>();
@@ -1553,6 +2072,7 @@ pub fn cast_spell_at_level(
             mut damage_events,
             purses,
             poisoned,
+            affects,
         )) = state.get_mut(world)
         else {
             return false;
@@ -1565,6 +2085,7 @@ pub fn cast_spell_at_level(
             players,
             progress: _,
             carried: _,
+            room_items: _,
         } = &actors;
         let NpcView { npcs, .. } = &npc_view;
         let wanted = normalize(spell_id);
@@ -1605,10 +2126,23 @@ pub fn cast_spell_at_level(
         let actor_name = entity_name(caster, players, npcs);
         // Resolve the targets the same way the player's plan does, so the
         // apply phase reads plain values either way.
-        let targets: Vec<ResolvedTarget> = targets
+        let mut targets: Vec<ResolvedTarget> = targets
             .into_iter()
             .map(|entity| resolve_target(entity, content, &actors, &npc_view, &combatants))
             .collect();
+        if targets.is_empty() {
+            targets.push(ResolvedTarget {
+                entity: caster,
+                name: actor_name.clone(),
+                is_player: players.get(caster).is_ok(),
+                is_npc: npcs.get(caster).is_ok(),
+                class: SmolStr::new("warrior"),
+                level: 1,
+                saves: TbaSaves::default(),
+                key: None,
+                item_def_id: None,
+            });
+        }
         let cast = Cast {
             content,
             loaded: loaded.as_deref(),
@@ -1617,6 +2151,7 @@ pub fn cast_spell_at_level(
             spell_id,
             spell,
             room,
+            argument: None,
             actor_name: &actor_name,
             caster_hears: sessions.get(caster).is_ok(),
             defer_despawn: true,
@@ -1641,6 +2176,7 @@ pub fn cast_spell_at_level(
                 &mut npc_defeated,
                 &mut damage_events,
                 &poisoned,
+                &affects,
             );
         }
         true

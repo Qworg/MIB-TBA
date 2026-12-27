@@ -19,6 +19,7 @@ mod objs;
 mod rooms;
 mod subst;
 
+pub(crate) use chars::affect_location;
 pub use objs::DgObjOverride;
 pub use rooms::{dir_number, exit_key};
 

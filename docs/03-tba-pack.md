@@ -356,6 +356,18 @@ Register player command: `cast '<spell name>' [target]`.
 3. Check target: validate target in room.
 4. Execute spell effect (healing, damage, buff) and deduct mana.
 
+The catalog (`content/tba.spells.yaml`, `code/src/spells.rs`) models 52 of the
+54 Circle spells as data-driven `SpellKind`s: damage/heal rolls, add/remove
+affects, detection, transport (`recall`/`group recall`/`teleport`/`summon`),
+`charm`, party spells, invisibility, item creation/identification/water
+filling/enchantment, `locate object`, and the categorical affects (`fly`,
+`waterwalk`, `sanctuary`, `protection from evil`, `sleep`, `darkness`,
+`animate dead`, `clone`). `TbaBuffs` carries stat buffs/debuffs and persists;
+`TbaSpellAffects` carries the categorical flags and ticks on the combat round.
+Only `control_weather` and `ventriloquate` remain `Utility` documented drops
+because stock tbaMUD has no implementation for them (and the engine derives
+weather, D-42).
+
 ### 8.3 Skills & Class Abilities (issue #25)
 Each class's `granted_skills` also names the Circle **skills** it learns, and
 `tba.classes.skill_levels` carries `init_spell_levels()`'s

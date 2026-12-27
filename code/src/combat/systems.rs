@@ -183,6 +183,9 @@ pub(crate) fn blow(host: &mut EcsHost<'_>, attacker: Entity) {
     if !is_live(host.world, victim) {
         return;
     }
+    // Sanctuary halves a blow of at least two (`fight.c:681`), after the
+    // `damage` trigger and before the blow lands or is narrated.
+    let dam = crate::affects::reduce_damage(host.world, victim, dam);
     // `damage` starts the victim fighting back once the blow was not cancelled.
     start_fighting(host.world, victim, attacker);
     let lethal = dam > 0 && apply_blow(host.world, attacker, victim, dam);
@@ -196,6 +199,8 @@ pub(crate) fn blow(host: &mut EcsHost<'_>, attacker: Entity) {
 
 /// `set_fighting(victim, attacker)` for a victim not already fighting.
 fn start_fighting(world: &mut World, victim: Entity, attacker: Entity) {
+    // `set_fighting` removes `AFF_SLEEP` and stands the character up.
+    crate::affects::clear_sleep(world, victim);
     if let Some(mut combatant) = world.get_mut::<TbaCombatant>(victim)
         && combatant.is_alive()
         && combatant.target.is_none()

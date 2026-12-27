@@ -153,7 +153,7 @@ fn class_number(class: &str) -> i32 {
 /// The affect location of an `APPLY_*` number; `None` for the ones the pack
 /// has no field for (`NONE`, class, level, age, weight, height, gold, exp,
 /// race).
-pub(super) fn affect_location(apply: i32) -> Option<AffectLocation> {
+pub(crate) fn affect_location(apply: i32) -> Option<AffectLocation> {
     Some(match apply {
         1 => AffectLocation::Str,
         2 => AffectLocation::Dex,
@@ -341,7 +341,10 @@ impl EcsHost<'_> {
 
     /// The pack affects that make a player's rebuild: worn item definitions
     /// and live buffs.
-    fn worn_defs(&self, entity: Entity) -> Vec<(WearSlot, TbaItemDef)> {
+    fn worn_defs(
+        &self,
+        entity: Entity,
+    ) -> Vec<(WearSlot, TbaItemDef, Option<crate::dg::host::DgObjOverride>)> {
         let Some(content) = self.content() else {
             return Vec::new();
         };
@@ -352,8 +355,13 @@ impl EcsHost<'_> {
             .slots
             .iter()
             .filter_map(|(slot, item)| {
-                let item = self.world.get::<Item>(*item)?;
-                Some((*slot, content.items.get(&item.def_id)?.clone()))
+                let item_entity = *item;
+                let item = self.world.get::<Item>(item_entity)?;
+                let over = self
+                    .world
+                    .get::<crate::dg::host::DgObjOverride>(item_entity)
+                    .cloned();
+                Some((*slot, content.items.get(&item.def_id)?.clone(), over))
             })
             .collect()
     }
@@ -366,7 +374,9 @@ impl EcsHost<'_> {
             return;
         };
         let worn = self.worn_defs(entity);
-        let worn = worn.iter().map(|(slot, def)| (*slot, def));
+        let worn = worn
+            .iter()
+            .map(|(slot, def, over)| (*slot, def, over.as_ref()));
         let next = if self.world.get::<Player>(entity).is_some() {
             let Some(progress) = self.world.get::<TbaProgress>(entity) else {
                 return;
@@ -1303,6 +1313,17 @@ impl EcsHost<'_> {
         let Some(def) = self.content().and_then(|c| c.spells.get(info.id)) else {
             return false;
         };
+        if crate::affects::spell_affect_active(self.world, entity, info.id) {
+            return true;
+        }
+        if info.id == "invisibility"
+            && self
+                .world
+                .get::<crate::stealth::TbaInvisible>(entity)
+                .is_some()
+        {
+            return true;
+        }
         let by_buff = def.affect.as_ref().is_some_and(|affect| {
             buffs.is_some_and(|buffs| {
                 buffs
