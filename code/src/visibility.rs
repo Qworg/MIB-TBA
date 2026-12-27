@@ -12,13 +12,16 @@
 //! `route_commands`, marks a `who` handled
 //! ([`HandledCommands::mark_handled`](mib_stdlib::prelude::HandledCommands)),
 //! and reproduces the stdlib line with the engine [`perceive`] predicate
-//! applied. Every other command passes through untouched.
+//! applied. When the asker has accepted friends online, a second
+//! `Friends online:` line names the visible ones (concealment still applies,
+//! so a hidden friend is not leaked through the social graph). Every other
+//! command passes through untouched.
 
 use crate::dg::intake::commands::is_claimed;
 use mib_core::prelude::*;
 use mib_stdlib::dialogue::write_prompt;
 use mib_stdlib::prelude::{
-    Concealment, Location, Perceiver, Perception, Player, Session, SessionState, perceive,
+    Concealment, Friends, Location, Perceiver, Perception, Player, Session, SessionState, perceive,
 };
 
 /// `CommandSet::PreRoute`: hide players the asker cannot perceive from `who`.
@@ -34,6 +37,7 @@ pub fn intercept_who(
     players: Query<(Entity, &Player, &Location)>,
     concealment: Query<&Concealment>,
     perception: Query<&Perception>,
+    friends: Query<&Friends>,
     mut handled: ResMut<HandledCommands>,
     mut output: MessageWriter<OutputEvent>,
 ) {
@@ -60,7 +64,8 @@ pub fn intercept_who(
             continue;
         }
 
-        let names = who_names(msg.session, &players, &concealment, &perception);
+        let visible = visible_players(msg.session, &players, &concealment, &perception);
+        let names: Vec<&str> = visible.iter().map(|(name, _)| name.as_str()).collect();
         output.write(OutputEvent {
             session: msg.session,
             payload: OutboundPayload::text(
@@ -68,21 +73,38 @@ pub fn intercept_who(
                 format!("Players online: {} ({})", names.join(", "), names.len()),
             ),
         });
+        if let Ok(graph) = friends.get(msg.session) {
+            let mut online: Vec<&str> = visible
+                .iter()
+                .filter(|(_, account)| graph.is_friend(*account))
+                .map(|(name, _)| name.as_str())
+                .collect();
+            online.sort_unstable();
+            if !online.is_empty() {
+                output.write(OutputEvent {
+                    session: msg.session,
+                    payload: OutboundPayload::text(
+                        TextChannel::System,
+                        format!("Friends online: {} ({})", online.join(", "), online.len()),
+                    ),
+                });
+            }
+        }
         write_prompt(&mut output, msg.session);
         handled.mark_handled(msg.id);
     }
 }
 
-/// The stdlib `who` line's name list: every player the asker perceives, sorted
+/// Every player the asker perceives, as `(name, account_id)` sorted by name
 /// for determinism. The asker always sees themselves. Mirrors `handle_who`.
-fn who_names(
+fn visible_players(
     viewer: Entity,
     players: &Query<(Entity, &Player, &Location)>,
     concealment: &Query<&Concealment>,
     perception: &Query<&Perception>,
-) -> Vec<String> {
+) -> Vec<(String, u64)> {
     let observer = Perceiver::from_perception(perception.get(viewer).ok(), true);
-    let mut names: Vec<String> = players
+    let mut visible: Vec<(String, u64)> = players
         .iter()
         .filter(|(entity, _, _)| {
             *entity == viewer
@@ -92,8 +114,8 @@ fn who_names(
                     false,
                 )
         })
-        .map(|(_, player, _)| player.name.clone())
+        .map(|(_, player, _)| (player.name.clone(), player.account_id))
         .collect();
-    names.sort();
-    names
+    visible.sort_by(|left, right| left.0.cmp(&right.0));
+    visible
 }
