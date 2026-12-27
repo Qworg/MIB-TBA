@@ -555,7 +555,25 @@ fn map_draws_the_room_and_its_neighbours() {
     let there = play.spawn_room(65531);
     play.link(here, ExitKey::East, there);
     play.move_player(here);
-    let out = play.send("map");
+    let frames = play.send_frames("map");
+    let out: Vec<String> = frames
+        .iter()
+        .filter_map(|frame| match frame {
+            OutboundFrame::Output {
+                payload: OutboundPayload::Text { body, .. } | OutboundPayload::Error { body, .. },
+            } => Some(body.render_plain()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !frames.iter().any(|frame| matches!(
+            frame,
+            OutboundFrame::Output {
+                payload: OutboundPayload::GmcpLike { namespace, .. }
+            } if namespace == "Map.Info"
+        )),
+        "a plain telnet session gets no GMCP map frame"
+    );
     assert!(said(&out, "tbaMUD Map System"), "{out:?}");
     assert!(said(&out, "[!]"), "{out:?}");
     assert!(
@@ -575,6 +593,84 @@ fn map_draws_the_room_and_its_neighbours() {
         .tags
         .insert(mib_stdlib::prelude::RoomTag::Dark);
     assert!(said(&play.send("map"), "too dark to see the map"));
+}
+
+#[test]
+fn map_sends_a_structured_frame_to_gmcp_capable_frontends() {
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    play.app
+        .world_mut()
+        .get_mut::<Connection>(session)
+        .expect("a bridge connection")
+        .capabilities
+        .gmcp_like = true;
+    let here = play.spawn_room(65530);
+    let east = play.spawn_room(65531);
+    let north = play.spawn_room(65532);
+    play.app.world_mut().get_mut::<Room>(east).unwrap().sector = Sector::City;
+    play.app.world_mut().get_mut::<Room>(north).unwrap().sector = Sector::Forest;
+    play.link(here, ExitKey::East, east);
+    play.link(east, ExitKey::West, here);
+    play.link(here, ExitKey::North, north);
+    play.link(north, ExitKey::South, here);
+    play.move_player(here);
+    let frames = play.send_frames("map");
+    let body = frames
+        .iter()
+        .find_map(|frame| match frame {
+            OutboundFrame::Output {
+                payload: OutboundPayload::GmcpLike { namespace, body },
+            } if namespace == "Map.Info" => Some(body.clone()),
+            _ => None,
+        })
+        .expect("Map.Info frame");
+    assert_eq!(body["current"], "tba.65530");
+    assert_eq!(body["num"], 65530);
+    assert_eq!(body["worldmap"], false);
+    assert_eq!(body["step"], 2);
+    let rooms = body["rooms"].as_array().expect("rooms array");
+    let find = |key: &str| {
+        rooms
+            .iter()
+            .find(|room| room["key"] == key)
+            .unwrap_or_else(|| panic!("room {key} in {rooms:?}"))
+    };
+    let current = find("tba.65530");
+    assert_eq!(
+        (current["x"].as_i64(), current["y"].as_i64()),
+        (Some(0), Some(0))
+    );
+    assert_eq!(current["current"], true);
+    let east = find("tba.65531");
+    assert_eq!((east["x"].as_i64(), east["y"].as_i64()), (Some(1), Some(0)));
+    assert_eq!(east["sector"], "city");
+    let north = find("tba.65532");
+    assert_eq!(
+        (north["x"].as_i64(), north["y"].as_i64()),
+        (Some(0), Some(1))
+    );
+    assert_eq!(north["sector"], "forest");
+    let links = body["links"].as_array().expect("links array");
+    let east_link = links
+        .iter()
+        .find(|link| link["from"] == "tba.65530" && link["direction"] == "east")
+        .expect("east link");
+    assert_eq!(east_link["to"], "tba.65531");
+    assert_eq!(east_link["one_way"], false);
+    let north_link = links
+        .iter()
+        .find(|link| link["from"] == "tba.65530" && link["direction"] == "north")
+        .expect("north link");
+    assert_eq!(north_link["to"], "tba.65532");
+    assert_eq!(north_link["one_way"], false);
+    // The ASCII fallback still goes out for clients that only render text.
+    assert!(frames.iter().any(|frame| matches!(
+        frame,
+        OutboundFrame::Output {
+            payload: OutboundPayload::Text { body, .. }
+        } if body.render_plain().contains("[!]")
+    )));
 }
 
 #[test]

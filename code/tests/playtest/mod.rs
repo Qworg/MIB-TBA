@@ -264,6 +264,12 @@ impl Play {
         self.text()
     }
 
+    /// Send a raw line and return every outbound frame (text, Scene, GMCP, …).
+    pub fn send_frames(&mut self, line: &str) -> Vec<OutboundFrame> {
+        self.input(PlayerInput::RawLine(line.to_owned()));
+        self.frames()
+    }
+
     /// Drain all frames delivered so far.
     pub fn frames(&mut self) -> Vec<OutboundFrame> {
         let mut frames = Vec::new();

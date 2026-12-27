@@ -444,3 +444,97 @@ mob-command words. The supported mob words come from the game's `cmd_info[]`
 table (`mib_tba::dg::mobcmd::supported_mob_words`, 55 supported / 81 unsupported
 in the tbaMUD corpus). `tbaport triage` still writes the standalone
 classification `reports/trigger-triage.json`.
+
+
+---
+
+## 11. Map and structured frontends
+
+Circle's `map` command (`code/src/map.rs`, ported from `tbamud/src/asciimap.c`)
+draws a 19-row canvas of the rooms around the character, with `normal` maps
+showing three-character sector cells (`[!]` here, `[.]` inside, `[C]` city, …)
+and `world` maps showing one character per room. `map [distance] [normal|world]`
+keeps the C's radius clamp (1..12), default 6, and a negative distance selects
+the rectangular world shape.
+
+### 11.1 Coordinates (`Room.coord`)
+
+The tbaMUD source has no map coordinates, so the converter leaves
+`RoomDef.coord: null` and records that source absence in the drop report. At
+runtime `TbaModule::install` calls `mib_tba::map::assign_room_coords`, which
+replaces the engine's `(vnum, 0, 0)` fallback for every `tba.*` room with a
+deterministic layout derived from the exit graph:
+
+- rooms are grouped by their zone (`tba.zones` bounds, falling back to
+  `num / 100`);
+- each zone is laid out by BFS over its in-zone exits, starting at the room
+  tagged `start_room` (or the lowest vnum), with `north` = `+y`, `east` = `+x`,
+  `up` = `+z`; a conflict leaves the target for a free-seed pass, so every room
+  gets a unique `(x, y, z)` and disconnected components still appear;
+- zone bounding boxes are packed into a fixed-width grid with gaps.
+
+The pass runs on boot and on hot reload and never writes content. Because it
+runs before players enter, the engine's existing `Room.Info.coord` /
+`Scene.coord` projections carry the layout to any frontend map panel (the
+engine's WebSocket player client already builds its map from
+`Room.Info.coord`).
+
+### 11.2 `Map.Info` GMCP frame
+
+Text clients get only the ASCII map. A session whose engine `Connection`
+advertises `FrontendCapabilities::gmcp_like` (GMCP-negotiated telnet or a
+structured WebSocket client) receives an additional `GmcpLike` frame with
+namespace **`Map.Info`** (the ASCII lines are still sent as the fallback, so a
+frontend that does not know `Map.Info` is unaffected). The frame is gated on
+the capability, never on `FrontendKind`:
+
+```json
+{
+  "current": "tba.3001",
+  "num": 3001,
+  "name": "The Temple Of Midgaard",
+  "area": "Northern Midgaard",
+  "sector": "inside",
+  "size": 6,
+  "worldmap": false,
+  "rectangular": false,
+  "step": 2,
+  "rooms": [
+    {
+      "key": "tba.3001",
+      "num": 3001,
+      "name": "The Temple Of Midgaard",
+      "area": "Northern Midgaard",
+      "sector": "inside",
+      "x": 0,
+      "y": 0,
+      "current": true,
+      "strange": false
+    }
+  ],
+  "links": [
+    {
+      "from": "tba.3001",
+      "to": "tba.3054",
+      "direction": "north",
+      "one_way": false
+    }
+  ]
+}
+```
+
+- `rooms` are the rooms inside the displayed map window; `x`/`y` are relative
+  to the current room at `(0, 0)`, with `x` east and `y` north, in room steps
+  (`step` is `2` for a normal map and `1` for a world map).
+- `links` are the passable, non-hidden exits between two rooms present in
+  `rooms`; `one_way` is true when the target's reverse exit points somewhere
+  else (the C's `[?]` strange case, also reflected by `strange: true` on the
+  affected room).
+- A dark room without a carried light, a blind character, or an invalid
+  argument still produces only the C's error text and no `Map.Info` frame.
+- Vertical exits are not expanded by Circle's 2D canvas (its up/down offsets
+  are zero), so `rooms`/`links` only include rooms the ASCII map draws.
+
+The payload uses the existing `OutboundPayload::GmcpLike` extension point, so
+no engine protocol change is needed; the schema above is the pack's contract
+for frontends.

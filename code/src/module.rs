@@ -159,6 +159,10 @@ impl MibModule for TbaModule {
             triggers,
             trigger_attachments,
         });
+        // Derive the map layout from the exit graph so `Room.Info.coord`,
+        // `Scene.coord` and map panels have real coordinates (the converted
+        // source has none). Runs on boot and hot reload.
+        crate::map::assign_room_coords(world);
     }
 }
 
