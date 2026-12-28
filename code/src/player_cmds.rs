@@ -1,12 +1,12 @@
 //! The player commands Circle has that the engine's fixed grammar does not:
 //! `gold`, `where`, `scan`, `levels`, `title`, `split`, `report`, `order`,
-//! `enter`, `leave`, `reply`, `track`, `steal`, `save`, `shout` and `holler`,
-//! plus the last-tell record `reply` needs.
+//! `enter`, `leave`, `track`, `steal`, `save`, `shout` and `holler`. `reply` is
+//! the engine's, which remembers who last told whom.
 //!
 //! Each is ported from its `ACMD` routine in tbaMUD: `do_gold`, `do_where`,
 //! `do_scan`, `do_levels`, `do_title`, `do_split`, `do_report`, `do_order`
 //! (`act.other.c`, `act.informative.c`, `act.offensive.c`), `do_enter` and
-//! `do_leave` (`act.movement.c`), `do_reply` (`act.comm.c`) and `do_track`
+//! `do_leave` (`act.movement.c`) and `do_track`
 //! (`graph.c`). The pack has no sex, so level titles use the C's neutral/male
 //! table and pronouns are neutral `they`. `report` with arguments is the
 //! engine's staff report and is left to the router; only a bare `report` is
@@ -24,9 +24,9 @@ use mib_core::prelude::*;
 use mib_protocol::prelude::ExitKey;
 use mib_stdlib::content::{ItemTag, Sector};
 use mib_stdlib::prelude::{
-    CarriedBy, Concealment, Doors, Exits, Friends, InParty, Item, Location, Npc, NpcKey, Party,
-    Perceiver, Perception, Player, Room, RoomSaveId, RoomState, RoomTag, SaveWriter, Session,
-    SessionState, Wallet, perceive,
+    CarriedBy, Concealment, Doors, Exits, InParty, Item, Location, Npc, NpcKey, Party, Perceiver,
+    Perception, Player, Room, RoomSaveId, RoomState, RoomTag, SaveWriter, Session, SessionState,
+    Wallet, perceive,
 };
 
 use crate::carry;
@@ -42,10 +42,6 @@ use crate::dg::with_host;
 use crate::equipment::TbaEquipment;
 use crate::module::TbaContent;
 use crate::practice::TbaPractice;
-
-/// The last player a character told (`GET_LAST_TELL`), for `reply`.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct TbaLastTell(pub Entity);
 
 /// Set by `save`; the fixed-tick system after `SaveSet` flushes the writer.
 #[derive(Resource, Debug, Default)]
@@ -123,12 +119,6 @@ pub fn handle_player_commands(
             .map_or((trimmed, ""), |(verb, rest)| (verb, rest.trim()));
         let verb = verb.to_ascii_lowercase();
         let session = msg.session;
-        // `tell`, `whisper` and `ask` are the engine's commands; remember who
-        // the speaker told so `reply` has a target.
-        if matches!(verb.as_str(), "tell" | "whisper" | "ask") {
-            record_last_tell(world, session, rest);
-            continue;
-        }
         let handled = match verb.as_str() {
             "gold" => cmd_gold(world, session),
             "where" => cmd_where(world, session, rest),
@@ -140,7 +130,6 @@ pub fn handle_player_commands(
             "order" => cmd_order(world, session, rest),
             "enter" => cmd_enter(world, session, rest),
             "leave" if rest.is_empty() => cmd_leave(world, session),
-            "reply" => cmd_reply(world, session, rest),
             "track" => cmd_track(world, session, rest),
             "save" => cmd_save(world, session),
             "map" => crate::map::do_map(world, session, rest),
@@ -1087,87 +1076,6 @@ fn move_direction(world: &mut World, session: Entity, door: usize) -> bool {
         send_to_char(world, session, &text);
     }
     true
-}
-
-/// Record the target of a `tell`/`whisper`/`ask` for `reply`.
-fn record_last_tell(world: &mut World, session: Entity, rest: &str) {
-    let mut words = rest.split_whitespace();
-    let Some(target) = words.next() else {
-        return;
-    };
-    let Some(target_entity) = world
-        .query::<(Entity, &Player)>()
-        .iter(world)
-        .find(|(_, player)| player.name.eq_ignore_ascii_case(target))
-        .map(|(entity, _)| entity)
-    else {
-        return;
-    };
-    if world.get::<Player>(session).is_none() {
-        return;
-    }
-    world.entity_mut(session).insert(TbaLastTell(target_entity));
-}
-
-/// `do_reply`.
-fn cmd_reply(world: &mut World, session: Entity, arg: &str) -> bool {
-    if world.get::<Player>(session).is_none() {
-        return false;
-    }
-    let Some(TbaLastTell(target)) = world.get::<TbaLastTell>(session).copied() else {
-        send_to_char(world, session, "You have nobody to reply to!");
-        return true;
-    };
-    if arg.trim().is_empty() {
-        send_to_char(world, session, "What is your reply?");
-        return true;
-    }
-    let still_here = world.get::<Player>(target).is_some()
-        && world
-            .get::<Session>(target)
-            .is_some_and(|session| session.state == SessionState::Playing);
-    if !still_here {
-        send_to_char(world, session, "That player is no longer here.");
-        return true;
-    }
-    // The stdlib `tell` route refuses a recipient who has blocked the sender;
-    // `reply` bypasses that fixed command, so the block check belongs here too.
-    if let (Some(me), Some(friends)) = (world.get::<Player>(session), world.get::<Friends>(target))
-        && friends.has_blocked(me.account_id)
-    {
-        output_error(world, session, "you cannot do that");
-        return true;
-    }
-    let target_name = name_of(world, target);
-    let my_name = name_of(world, session);
-    let text = arg.trim();
-    output_chat(
-        world,
-        session,
-        &format!("You tell {target_name}, \"{text}\""),
-    );
-    output_chat(world, target, &format!("{my_name} tells you, \"{text}\""));
-    true
-}
-
-/// One Chat-channel output line through the engine's message queue.
-fn output_chat(world: &mut World, session: Entity, text: &str) {
-    if let Some(mut output) = world.get_resource_mut::<Messages<OutputEvent>>() {
-        output.write(OutputEvent {
-            session,
-            payload: OutboundPayload::text(TextChannel::Chat, text),
-        });
-    }
-}
-
-/// One Error-channel output line, matching the stdlib friends refusal.
-fn output_error(world: &mut World, session: Entity, text: &str) {
-    if let Some(mut output) = world.get_resource_mut::<Messages<OutputEvent>>() {
-        output.write(OutputEvent {
-            session,
-            payload: OutboundPayload::text(TextChannel::Error, text),
-        });
-    }
 }
 
 /// `do_track`.

@@ -4,5 +4,5 @@
 social:
   parties_enabled: true
   # D-07 friends list: the engine ships the graph, commands and persistence;
-  # the pack wires `who`/`reply` to it and opts in here.
+  # the pack wires `who` to it and opts in here.
   friends_enabled: true

@@ -987,7 +987,7 @@ pub fn do_map(world: &mut World, ch: Entity, arg: &str) -> bool {
     let mut args = arg.split_whitespace();
     let first = args.next().unwrap_or("");
     let second = args.next().unwrap_or("");
-    let mut size = if first.is_empty() { 6 } else { atoi(first) };
+    let size = if first.is_empty() { 6 } else { atoi(first) };
     if !second.is_empty() {
         let lower = second.to_lowercase();
         if "normal".starts_with(&lower) {
@@ -1000,10 +1000,7 @@ pub fn do_map(world: &mut World, ch: Entity, arg: &str) -> bool {
         }
     }
     let rectangle = size < 0;
-    if size < 0 {
-        size = -size;
-    }
-    let size = size.clamp(1, MAX_MAP_SIZE);
+    let size = size.saturating_abs().clamp(1, MAX_MAP_SIZE);
     let centre = MAX_MAP / 2;
     let min = if worldmap {
         centre - 2 * size

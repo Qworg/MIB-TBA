@@ -280,7 +280,7 @@ reason the item count is one higher than the source object count.
 | `attach_spec_procs`, `spec_proc_system` | `FixedUpdate` (after `npc_combatant_system`) | The C mobile special procedures named by `tba.npc_stats.spec_proc`. The castle staff (banzaii, rescue, cleaning, the guard inspection, the gambler/trainer emotes) and the mayor's and King's scheduled paths run here; the command-driven guild practice and receptionist rent are separate systems. |
 | `intercept_block_way` | `Update`, `CommandSet::PreRoute` (after `DgIntake::PreCommit`) | The castle `block_way` guards: Tim/Tom at the King's bedroom and Dick/David at the treasury refuse `east` for a player in their room. The line is claimed like any other pre-route refusal. |
 | `resolve_rounds`, `tick_buffs` | `TbaRound` (every 3 s on the frame clock) | Combat rounds. Deliberately **not** on `tick_hz`, so combat never forces the engine tick rate. |
-| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_player_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `gold`/`where`/`scan`/`map`/`levels`/`title`/`split`/`order`/`enter`/`reply`/`track`/`steal`/`save`/`shout`/`holler`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock`/`steal` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `report` (no arguments, the group health report) and `leave` (no arguments, Circle's room exit) are routed away from the engine's fixed `report <player> <reason>`/`leave <channel>` forms only when bare, so the fixed commands still work. `shout` reaches awake players in the same zone and `holler` reaches everyone and costs 20 movement, both respecting `soundproof`, as in `do_gen_comm`. `save` reports and marks the player bundle dirty; a fixed-tick flush after `SaveSet` sends it to the writer (when no database is configured, the in-process `SaveMirror` gets it). `map` draws the C's ASCII map (`asciimap.c`) with the `normal`/`world` and distance arguments; on a `gmcp_like` session it also queues a `Map.Info` `GmcpLike` frame with the same canvas as room-relative coordinates, sectors and visible links (the ASCII stays as the text fallback). `steal` uses the thief's `GET_SKILL` roll against a room target (item or coins), respects peaceful rooms and `CONFIG_PT_OFF` (players cannot be stolen from), runs the give/receive triggers and makes a caught NPC fight back. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`; `track` (thief 6, warrior 9) is a BFS trail-direction check with the thief starter 10% and the C's `rand_number(0, 101)` roll. `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
+| `handle_combat_commands`, `handle_skill_commands`, `handle_equipment_commands`, `handle_cast_command`, `handle_shop_commands`, `handle_social_commands`, `handle_time_command`, `handle_player_commands`, `recompute_equipment_affects`, `sync_wielded_weapon` | `Update`, `BridgeSet::Game`, after `route_commands` | Genre commands. Party membership/chat is the stdlib fixed grammar (`party`/`group`, `ginvite`, `gaccept`, `gsay`/`gt`, `gleave`, `gkick`). `cast`/`list`/`buy`/`sell`/`value`, `social <name>`/`socials`, `time`, `gold`/`where`/`scan`/`map`/`levels`/`title`/`split`/`order`/`enter`/`track`/`steal`/`save`/`shout`/`holler`, and the issue #25 skills `backstab`/`kick`/`bash`/`rescue`/`assist`/`consider`/`sneak`/`hide`/`pick_lock`/`steal` have no fixed `Command` variant and are parsed from `PlayerInput::RawLine`, declared in `stdlib.verbs.yaml` so the stdlib router claims them. `report` (no arguments, the group health report) and `leave` (no arguments, Circle's room exit) are routed away from the engine's fixed `report <player> <reason>`/`leave <channel>` forms only when bare, so the fixed commands still work. `shout` reaches awake players in the same zone and `holler` reaches everyone and costs 20 movement, both respecting `soundproof`, as in `do_gen_comm`. `save` reports and marks the player bundle dirty; a fixed-tick flush after `SaveSet` sends it to the writer (when no database is configured, the in-process `SaveMirror` gets it). `map` draws the C's ASCII map (`asciimap.c`) with the `normal`/`world` and distance arguments; on a `gmcp_like` session it also queues a `Map.Info` `GmcpLike` frame with the same canvas as room-relative coordinates, sectors and visible links (the ASCII stays as the text fallback). `steal` uses the thief's `GET_SKILL` roll against a room target (item or coins), respects peaceful rooms and `CONFIG_PT_OFF` (players cannot be stolen from), runs the give/receive triggers and makes a caught NPC fight back. `social` resolves `$n`/`$N`/`$e`/`$E`/`$m`/`$M`/`$s`/`$S` (and `$t`/`$p`/case switches) against the actor/target and broadcasts the room and victim lines. `mib_tba::skills` gates each ability on `tba.classes` `granted_skills` + `skill_levels`; `track` (thief 6, warrior 9) is a BFS trail-direction check with the thief starter 10% and the C's `rand_number(0, 101)` roll. `sneak`/`hide` set the runtime-only `TbaSneaking`/`TbaHidden` (synced into the engine `Concealment`), `pick_lock` writes the room's runtime `RoomState` door state, and `find_target_in_room` resolves a target only when the engine `visible_to`/`perceive` predicate admits it for the actor. |
 | `intercept_who` | `Update`, `CommandSet::PreRoute` (before `route_commands`) | The pack's only remaining visibility surface. `handle_who` is global and lists every player, so this marks `who` handled and reproduces the stdlib line with the engine `perceive` predicate applied (`Concealment` on the listed player, `Perception` on the asker), and adds a visible `Friends online:` line when the asker has accepted friends online. `look`/`Scene`/GMCP are filtered by the engine seam, not here. |
 | `sync_concealment`, `sync_perception` | `Update`, `BridgeSet::Game` (after the genre command chain) | Mirror the pack's private `TbaHidden`/`TbaSneaking` into the engine `Concealment` and the pack's `TbaTrueSight` into the engine `Perception`, removing each carrier when its pack state clears. This is how the pack drives the engine's observer-aware projection. |
 | `tick_true_sight` | `TbaRound` | Ages the pack's `TbaTrueSight` true-sight grant one combat round; `sync_perception` then drops the engine `Perception`. |
@@ -373,10 +373,12 @@ These are recorded, not silent:
   content, D-42) and `ventriloquate` (`SPELL_VENTRILOQUATE` has no `spello` or
   handler in tbaMUD). They cost mana and report the catalog's `unsupported`
   reason rather than inventing an effect. Buffs take their duration from the
-  spell's source `duration` and persist across a restart (`TbaBuffs`); the
-  categorical affects (`fly`, `waterwalk`, `sanctuary`, `protection from evil`,
-  `sleep`) live in the runtime `TbaSpellAffects` component and tick on the
-  combat round.
+  spell's source `duration`, counted in combat rounds, and persist across a
+  restart (`TbaBuffs`); the categorical affects (`fly`, `waterwalk`,
+  `sanctuary`, `protection from evil`, `sleep`) live in the runtime
+  `TbaSpellAffects` component and last their source's MUD hours (75 s each), as
+  `affect_update` counts them: sanctuary's 4 is 5 to 6¼ minutes, and a recast
+  adds to what is left. Death ends every affect (`raw_kill`).
 - **The #39 spell vocabulary is implemented (52 of 54).** The first group
   (`word of recall`, `group recall`, `teleport`, `summon`, `charm`,
   `group heal`, `group armor`, `invisibility`, the cures, `create food`,
@@ -386,8 +388,9 @@ These are recorded, not silent:
   `MovementMode` carrier; `sanctuary` halves melee, skill and spell damage;
   `protection from evil` records the flag for scripts (stock tbaMUD has no
   further consumer); `sleep` drops the victim to `Position::Sleeping` and
-  blocks `wake` until damaged; `darkness` shrouds the room for five MUD hours
-  through the runtime `RoomState` `Dark` flag; `create_water` fills a drink
+  blocks `wake` until damaged or the spell ends; `darkness` shrouds the room for
+  five MUD hours through the `RoomState` `Dark` flag, saved with its countdown
+  (`TbaDarkness`); `create_water` fills a drink
   container; `enchant_weapon` writes permanent hitroll/damroll and magic flags
   through `DgObjOverride`; `locate_object` scans the world via `ItemIndex`;
   `animate_dead` raises a `CorpseOf` corpse into a charmed zombie; `clone`
@@ -410,15 +413,17 @@ These are recorded, not silent:
   not identical to the C's sequence.
 - **Mail, boards and rent** are built on the MIB stdlib services (#37). Boards
   and mail are wholly stdlib now (the `board …` and `mail …` command families;
-  the pack only attaches mailboxes and seeds the welcome letters). Rent keeps a
+  the pack only attaches mailboxes and seeds the welcome letters). A board's
+  posts live on the board item, so a zone reset or a boot leaves a standing
+  board alone where the zone file would remove and re-drop it. Rent keeps a
   thin Circle front end over the stdlib escrow.
 - **Friends list** (MIB D-07, #38) is the stdlib social graph: `friend`,
   `friendaccept`, `frienddecline`, `unfriend`, `block`, `unblock` and `friends`
   (`fl`) are the engine fixed commands, the graph persists in the player bundle
   and emits `Char.Friends` for structured clients. `content/stdlib.social.yaml`
   opts the pack in; the pack's `who` renderer adds a visible `Friends online:`
-  section (concealed friends stay hidden) and `reply` honours the same block as
-  the stdlib `tell` path.
+  section (concealed friends stay hidden). `reply` is the engine's command and
+  honours the same block as `tell`.
 - **Upstream requests:** MIB #223 (multi-line board composer), #224
   (player-follow-player) and #225 (tri-state `[game.parties]`) are in stdlib and
   the pack uses them. #222 (shop hours + `trade_with`) was kicked back to this

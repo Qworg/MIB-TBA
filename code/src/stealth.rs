@@ -194,7 +194,7 @@ pub fn grant_invisible(target: Entity, rounds: u32, commands: &mut Commands) {
 /// Grant (or refresh) true sight on `target` for `rounds` combat rounds.
 ///
 /// Used by the `detect` spell handler; `rounds` is the spell's
-/// `affect_rounds` value, so true sight shares the buff duration machinery
+/// `affect_duration` value, so true sight shares the buff duration machinery
 /// without joining the stat-affect recompute.
 pub fn grant_true_sight(target: Entity, rounds: u32, commands: &mut Commands) {
     commands.entity(target).insert(TbaTrueSight {

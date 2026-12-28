@@ -61,7 +61,7 @@ pub mod prelude {
     pub use crate::affects::{
         TbaDarkness, TbaSpellAffects, cast_darkness, clear_sleep, grant_flying, grant_protect_evil,
         grant_sanctuary, grant_sleep, grant_water_walk, has_movement_affect, has_sanctuary,
-        is_magically_asleep, reduce_damage, sanctuary_reduction, sync_movement_mode,
+        is_magically_asleep, reduce_damage, sanctuary_reduction, strip_affects, sync_movement_mode,
         tick_room_darkness, tick_spell_affects,
     };
     pub use crate::clock::{

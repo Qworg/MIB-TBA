@@ -24,6 +24,7 @@ pub use objs::DgObjOverride;
 pub use rooms::{dir_number, exit_key};
 
 pub use commands::DgNowhereExits;
+pub(crate) use commands::{obj_to_obj, obj_to_room};
 
 use std::collections::HashSet;
 use std::sync::Arc;

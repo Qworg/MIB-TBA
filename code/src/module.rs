@@ -280,6 +280,8 @@ impl Plugin for TbaPlugin {
             registry.register::<crate::spells::TbaBuffs>("TbaBuffs", DocKind::Player);
             // `AFF_POISON`, counted down in MUD hours by `conditions`.
             registry.register::<crate::poison::TbaPoison>("TbaPoison", DocKind::Player);
+            // The countdown of a `darkness` spell, beside the room's saved flag.
+            registry.register::<crate::affects::TbaDarkness>("TbaDarkness", DocKind::RoomState);
             // Quest variables (`remote`/`global`) survive reconnect in the
             // player's character bundle.
             registry.register::<TbaTriggerVars>("TbaTriggerVars", DocKind::Player);

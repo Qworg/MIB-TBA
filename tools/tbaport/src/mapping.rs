@@ -1414,6 +1414,7 @@ fn map_item(raw: &RawObj, zr: &mut ZoneReport) -> (ItemDef, TbaItemDef) {
         container: if raw.obj_type == 15 {
             Some(ContainerDef {
                 capacity: raw.values[0].max(0) as u32,
+                ..ContainerDef::default()
             })
         } else {
             None

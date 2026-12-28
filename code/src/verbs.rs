@@ -53,7 +53,6 @@ const ANSWERED: &[&str] = &[
     "split",
     "order",
     "enter",
-    "reply",
     "track",
     "map",
     "save",

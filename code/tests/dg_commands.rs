@@ -388,9 +388,12 @@ fn an_object_goes_to_a_room_a_carrier_and_a_container() {
     let sword = item_on_ground(&mut app, temple, 3001, "a sword");
     let lamp = item_on_ground(&mut app, temple, 3003, "a lamp");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut()
-        .entity_mut(sack)
-        .insert(Container { capacity: 1 });
+    app.world_mut().entity_mut(sack).insert(Container {
+        capacity: 1,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let ids = [temple, square, guard, sword, lamp, sack].map(|e| uid(&mut app, e));
     let [t, sq, g, sw, la, sa] = ids;
 
@@ -431,9 +434,12 @@ fn detaching_an_object_leaves_it_in_no_place() {
     let temple = room(&mut app, 3001);
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut()
-        .entity_mut(sack)
-        .insert(Container { capacity: 5 });
+    app.world_mut().entity_mut(sack).insert(Container {
+        capacity: 5,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let inside = item_inside(&mut app, sack, 3001, "a sword");
     let carried = item_carried(&mut app, guard, 3003, "a lamp");
     let [sa, i, c, g] = [sack, inside, carried, guard].map(|e| uid(&mut app, e));
@@ -544,9 +550,12 @@ fn extracting_a_worn_or_contained_object_clears_where_it_was() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let worn = item_worn(&mut app, guard, WearSlot::Wield, 3001, "a sword");
     let sack = item_on_ground(&mut app, temple, 3002, "a sack");
-    app.world_mut()
-        .entity_mut(sack)
-        .insert(Container { capacity: 5 });
+    app.world_mut().entity_mut(sack).insert(Container {
+        capacity: 5,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let held = item_inside(&mut app, sack, 3003, "a lamp");
     let [g, w, sa, h] = [guard, worn, sack, held].map(|e| uid(&mut app, e));
     run(&mut app, |host| {
@@ -737,9 +746,12 @@ fn an_object_overwritten_takes_the_new_vnum_and_keeps_its_place() {
     let guard = npc(&mut app, temple, 3001, "the guard");
     let sack = item_carried(&mut app, guard, 3002, "a sack");
     let inner = item_inside(&mut app, sack, 3003, "a lamp");
-    app.world_mut()
-        .entity_mut(sack)
-        .insert(Container { capacity: 1 });
+    app.world_mut().entity_mut(sack).insert(Container {
+        capacity: 1,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let [g, sa, i] = [guard, sack, inner].map(|e| uid(&mut app, e));
     let temp = run(&mut app, |host| host.cmd_read_object(3001)).expect("temp");
     run(&mut app, |host| {

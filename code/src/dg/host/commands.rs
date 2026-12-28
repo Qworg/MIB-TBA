@@ -31,6 +31,7 @@ mod place;
 pub use exits::{DgNowhereExits, DgPendingDoors};
 #[allow(unused_imports)]
 pub use fight::DgHunting;
+pub(crate) use place::{obj_to_obj, obj_to_room};
 
 use dg_vm::commands::{CmdHost, ExitField};
 use dg_vm::{BaseHost, Uid};

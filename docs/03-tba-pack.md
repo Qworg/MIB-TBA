@@ -363,7 +363,7 @@ affects, detection, transport (`recall`/`group recall`/`teleport`/`summon`),
 filling/enchantment, `locate object`, and the categorical affects (`fly`,
 `waterwalk`, `sanctuary`, `protection from evil`, `sleep`, `darkness`,
 `animate dead`, `clone`). `TbaBuffs` carries stat buffs/debuffs and persists;
-`TbaSpellAffects` carries the categorical flags and ticks on the combat round.
+`TbaSpellAffects` carries the categorical flags and ticks on the MUD hour.
 Only `control_weather` and `ventriloquate` remain `Utility` documented drops
 because stock tbaMUD has no implementation for them (and the engine derives
 weather, D-42).

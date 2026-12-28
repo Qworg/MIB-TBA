@@ -83,9 +83,6 @@ verbs:
   enter:
     description: Enter an indoor room through an exit.
     effects: []
-  reply:
-    description: Reply to the last player who told you.
-    effects: []
   track:
     description: Follow a trail toward someone in the world.
     effects: []

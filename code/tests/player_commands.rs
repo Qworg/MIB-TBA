@@ -14,9 +14,9 @@ use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::content::Sector;
 use mib_stdlib::prelude::{
-    CarriedBy, Friends, InParty, Item, ItemId, Location, Party, Player, Room, RoomId, SaveMirror,
-    Session, SessionState, Wallet, WorldClock, find_item_def, spawn_item_carried_by_entity,
-    spawn_item_in_room,
+    CarriedBy, Friends, InParty, Item, ItemId, Location, Party, Player, PlayerDefeated, Room,
+    RoomId, SaveMirror, Session, SessionState, Wallet, WorldClock, find_item_def,
+    spawn_item_carried_by_entity, spawn_item_in_room,
 };
 use mib_tba::content::{TbaItemDef, TbaItemKind};
 use mib_tba::dg::chardata::{TbaCharExtras, TbaNpcPurse};
@@ -246,26 +246,66 @@ fn scenes_can_be_entered_and_left() {
     ));
 }
 
+/// Run `line` as typed by the second player `from`. The router only hears a
+/// session that has a connection, so it borrows the first player's.
+fn send_as(play: &mut Play, from: Entity, line: &str) {
+    let world = play.app.world_mut();
+    let connection = {
+        let mut connections = world.query::<&Connection>();
+        let own = connections.iter(world).next().expect("a connection");
+        Connection {
+            session_id: own.session_id + 1,
+            frontend: own.frontend,
+            capabilities: own.capabilities,
+            egress: own.egress.clone(),
+        }
+    };
+    world.entity_mut(from).insert(connection);
+    let id = play
+        .app
+        .world_mut()
+        .resource_mut::<CommandSequence>()
+        .next_id();
+    play.app
+        .world_mut()
+        .resource_mut::<Messages<CommandReceived>>()
+        .write(CommandReceived::new(
+            id,
+            from,
+            0,
+            PlayerInput::RawLine(line.to_owned()),
+        ));
+    play.app.update();
+    play.app.world_mut().flush();
+}
+
+/// `perform_tell` (`act.comm.c:115`) sets the *recipient's* last tell.
 #[test]
-fn reply_answers_the_last_tell() {
+fn reply_answers_whoever_told_you_last() {
     let mut play = Play::new("Aria");
     let room = play.room();
     let bob = second_player(&mut play, room, "Bob");
-    let out = play.send("tell Bob hello");
-    assert!(said(&out, "You tell Bob, \"hello\""), "{out:?}");
-    let out = play.send("reply goodbye");
-    assert!(said(&out, "You tell Bob, \"goodbye\""), "{out:?}");
-    let out = play.send("reply");
-    // The last tell target is still remembered; an empty reply asks for text.
-    assert!(said(&out, "What is your reply?"), "{out:?}");
-    let _ = bob;
+    second_player(&mut play, room, "Cara");
+    let out = play.send("reply hello");
+    assert!(said(&out, "There is no one to reply to."), "{out:?}");
+
+    send_as(&mut play, bob, "tell Aria psst");
+    let out = play.text();
+    assert!(said(&out, "Bob tells you, \"psst\""), "{out:?}");
+    let out = play.send("reply what");
+    assert!(said(&out, "You tell Bob, \"what\""), "{out:?}");
+
+    // `ask` and `whisper` are tells too.
+    send_as(&mut play, bob, "ask Aria well?");
+    let out = play.send("reply yes");
+    assert!(said(&out, "You tell Bob, \"yes\""), "{out:?}");
 }
 
 #[test]
 fn reply_respects_a_recipients_block() {
     let mut play = Play::new("Aria");
     let session = play.session();
-    let alice_account = play
+    let aria_account = play
         .app
         .world()
         .get::<Player>(session)
@@ -273,24 +313,137 @@ fn reply_respects_a_recipients_block() {
         .account_id;
     let room = play.room();
     let bob = second_player(&mut play, room, "Bob");
+    send_as(&mut play, bob, "tell Aria psst");
+    play.text();
     play.app.world_mut().entity_mut(bob).insert(Friends {
-        blocked: [alice_account].into_iter().collect(),
+        blocked: [aria_account].into_iter().collect(),
         ..Default::default()
     });
-    play.app
-        .world_mut()
-        .entity_mut(session)
-        .insert(mib_tba::player_cmds::TbaLastTell(bob));
 
     let out = play.send("reply secret");
     assert!(
         said(&out, "you cannot do that"),
         "a blocked reply is refused like a blocked tell: {out:?}"
     );
+    assert!(!said(&out, "You tell Bob"), "{out:?}");
+}
+
+/// The categorical spells last their source's MUD hours (75 s each) and then
+/// end, in the game as it is really scheduled. `affect_update` removes an
+/// affect on the update after its duration reaches zero.
+#[test]
+fn sanctuary_lasts_four_mud_hours_and_ends() {
+    use mib_tba::affects::{grant_sanctuary, has_sanctuary};
+
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    play.tick(0.1);
+    let hours = play
+        .app
+        .world()
+        .resource::<mib_tba::module::TbaContent>()
+        .spells["sanctuary"]
+        .duration;
+    assert_eq!(hours, 4, "`magic.c:467`");
+    grant_sanctuary(play.app.world_mut(), session, hours);
+
+    // Four MUD hours are 300 s: 100 combat rounds do not wear it down.
+    for _ in 0..100 {
+        play.round();
+    }
+    play.hours(4);
+    assert!(has_sanctuary(play.app.world(), session));
+    play.text();
+    play.hours(1);
+    assert!(!has_sanctuary(play.app.world(), session));
+    let out = play.text();
     assert!(
-        !said(&out, "You tell Bob"),
-        "the refused reply is never delivered: {out:?}"
+        said(&out, "The white aura around your body fades."),
+        "{out:?}"
     );
+
+    // A second cast adds its hours to what is left (`accum_duration`).
+    grant_sanctuary(play.app.world_mut(), session, hours);
+    grant_sanctuary(play.app.world_mut(), session, hours);
+    play.hours(8);
+    assert!(has_sanctuary(play.app.world(), session));
+    play.hours(1);
+    assert!(!has_sanctuary(play.app.world(), session));
+}
+
+#[test]
+fn the_other_categorical_spells_end_too() {
+    use mib_tba::affects::{
+        TbaSpellAffects, grant_flying, grant_protect_evil, grant_sleep, grant_water_walk,
+    };
+
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    play.tick(0.1);
+    let world = play.app.world_mut();
+    grant_flying(world, session, 2);
+    grant_water_walk(world, session, 2);
+    grant_protect_evil(world, session, 2);
+    grant_sleep(world, session, 2);
+    play.hours(2);
+    let left = play.app.world().get::<TbaSpellAffects>(session).copied();
+    assert!(
+        left.is_some_and(|a| a.flying > 0 && a.water_walk > 0 && a.protect_evil > 0 && a.sleep > 0),
+        "{left:?}"
+    );
+    play.hours(1);
+    assert!(play.app.world().get::<TbaSpellAffects>(session).is_none());
+}
+
+/// `raw_kill` removes every affect.
+#[test]
+fn death_ends_every_affect() {
+    use mib_tba::affects::{TbaSpellAffects, grant_sanctuary, grant_sleep};
+    use mib_tba::combat::TbaCombatant;
+    use mib_tba::content::{AffectDef, AffectLocation, Position};
+    use mib_tba::spells::{ActiveBuff, TbaBuffs};
+
+    let mut play = Play::new("Aria");
+    let session = play.session();
+    let affect = |modifier| AffectDef {
+        location: AffectLocation::Str,
+        modifier,
+    };
+    {
+        let world = play.app.world_mut();
+        mib_tba::poison::apply(world, session, 48);
+        grant_sleep(world, session, 48);
+        grant_sanctuary(world, session, 48);
+        world.entity_mut(session).insert(TbaBuffs {
+            buffs: vec![
+                ActiveBuff {
+                    affect: affect(-2),
+                    rounds_left: 1000,
+                    source: Some("poison".into()),
+                },
+                ActiveBuff::pinned(affect(1), u32::MAX, true),
+            ],
+        });
+        let mut body = world.get_mut::<TbaCombatant>(session).expect("a body");
+        body.hp = 0;
+        body.position = Position::Dead;
+        world.write_message(PlayerDefeated { player: session });
+    }
+    for _ in 0..5 {
+        play.tick(0.1);
+    }
+    play.send("respawn");
+    for _ in 0..5 {
+        play.tick(0.1);
+    }
+    let world = play.app.world();
+    let body = world.get::<TbaCombatant>(session).expect("a body");
+    assert!(body.hp > 0 && body.position == Position::Standing);
+    assert!(world.get::<TbaPoison>(session).is_none());
+    assert!(world.get::<TbaSpellAffects>(session).is_none());
+    let buffs = &world.get::<TbaBuffs>(session).expect("buffs").buffs;
+    assert_eq!(buffs.len(), 1, "only the permanent adjustment stays");
+    assert!(buffs[0].is_adjustment());
 }
 
 #[test]
@@ -546,6 +699,15 @@ fn save_marks_the_player_bundle_for_the_next_fixed_tick() {
             .and_then(|value| value.as_u64()),
         Some(42)
     );
+}
+
+#[test]
+fn map_accepts_any_distance() {
+    let mut play = Play::new("Aria");
+    for line in ["map -2147483648", "map 2147483647", "map 99999999999999"] {
+        let out = play.send(line);
+        assert!(said(&out, "Map System"), "{line}: {out:?}");
+    }
 }
 
 #[test]
