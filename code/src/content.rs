@@ -1104,8 +1104,11 @@ pub struct SpellDef {
     /// carried alongside a damage roll.
     #[serde(default)]
     pub affect: Option<AffectDef>,
-    /// Combat rounds the affect lasts (Circle's `af[].duration` from
-    /// `mag_affects` in `tbamud/src/magic.c`), counted down by
+    /// How long the affect lasts: combat rounds for a stat buff, MUD hours for
+    /// `poison` and the categorical affects of [`crate::affects`] (`fly`,
+    /// `waterwalk`, `sanctuary`, `protection from evil`, `sleep`). Circle's
+    /// `af[].duration` from
+    /// `mag_affects` in `tbamud/src/magic.c`; a stat buff is counted down by
     /// [`crate::spells::tick_buffs`]. Defaults to [`DEFAULT_SPELL_DURATION`]
     /// for a spell whose source carries no pulse count.
     #[serde(default = "default_spell_duration")]

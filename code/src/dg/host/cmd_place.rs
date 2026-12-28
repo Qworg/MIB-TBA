@@ -125,9 +125,7 @@ pub(super) fn read_object(world: &mut World, vnum: i32) -> Option<Entity> {
         SaveKind(DocKind::Item),
     ));
     if let Some(container) = &def.container {
-        entity.insert(Container {
-            capacity: container.capacity,
-        });
+        entity.insert(Container::from_def(container));
     }
     let item = entity.id();
     crate::dg::ids::stamp_spawn(world, item);
@@ -184,7 +182,7 @@ fn is_item(world: &World, entity: Entity) -> bool {
 }
 
 /// `obj_to_room`. Returns whether the object moved.
-pub(super) fn obj_to_room(world: &mut World, obj: Entity, room: Entity) -> bool {
+pub(crate) fn obj_to_room(world: &mut World, obj: Entity, room: Entity) -> bool {
     if !is_item(world, obj) || world.get::<Room>(room).is_none() {
         return false;
     }
@@ -223,7 +221,7 @@ fn would_nest(world: &World, obj: Entity, container: Entity) -> bool {
 
 /// `obj_to_obj`. Like the C it does not check the container's capacity.
 /// Returns whether the object moved.
-pub(super) fn obj_to_obj(world: &mut World, obj: Entity, container: Entity) -> bool {
+pub(crate) fn obj_to_obj(world: &mut World, obj: Entity, container: Entity) -> bool {
     if !is_item(world, obj) || !is_item(world, container) || would_nest(world, obj, container) {
         return false;
     }
@@ -543,9 +541,7 @@ pub(super) fn overwrite_obj(world: &mut World, obj: Entity, from: Entity) {
     let Some(item) = world.get::<Item>(from).cloned() else {
         return;
     };
-    let capacity = world
-        .get::<Container>(from)
-        .map(|container| container.capacity);
+    let container = world.get::<Container>(from).cloned();
     // The timer is the new prototype's (the template has not been through the
     // pack's timer attachment), as `attach_item_timers` would give it.
     let timer = world
@@ -562,11 +558,11 @@ pub(super) fn overwrite_obj(world: &mut World, obj: Entity, from: Entity) {
     // `memcpy(obj, &tmpobj, ...)` replaces the whole object: a script's
     // per-instance changes do not carry over.
     entity.remove::<DgObjOverride>();
-    match capacity {
-        Some(capacity) => {
+    match container {
+        Some(container) => {
             // The destination's `ContainerContents` is the children's
             // `ContainedBy` relationship target, so it is untouched here.
-            entity.insert(Container { capacity });
+            entity.insert(container);
         }
         None if !held => {
             entity.remove::<Container>();

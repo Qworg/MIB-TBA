@@ -152,9 +152,12 @@ fn target_of(app: &App, who: Entity) -> Option<Entity> {
 fn container(app: &mut App, room: Entity, vnum: u32, name: &str) -> Entity {
     define_item(app, vnum, TbaItemKind::Container, &[], &[name]);
     let chest = item_on_ground(app, room, vnum, name);
-    app.world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     chest
 }
 
@@ -2893,10 +2896,12 @@ fn the_pack_cannot_model_are_counted_for_flight_water_and_closed_containers() {
         .unwrap()
         .values = [10, 1 | 4, 0, 0];
     let chest = item_on_ground(&mut s.app, s.room, 31, "a chest");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     cmd(&mut s.app, s.guard_id, "get all chest");
     assert_eq!(count_of(&s.app, "mobcmd.container_closed"), 1);
     cmd(&mut s.app, s.guard_id, "bandage");

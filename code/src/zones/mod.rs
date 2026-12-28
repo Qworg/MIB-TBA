@@ -17,12 +17,14 @@
 use mib_core::prelude::*;
 use mib_protocol::command::ExitKey;
 use mib_stdlib::prelude::{
-    ContainerContents, DoorState, Item, ItemId, ItemPlacement, Location, NpcId, NpcKey, Occupants,
-    PendingHolder, Player, Room, RoomIndex, RoomState, find_item_def, spawn_item_carried_by_entity,
-    spawn_item_in_container, spawn_item_in_room, spawn_npc_from_content,
+    BoardPosts, ContainedBy, ContainerContents, DoorState, Item, ItemId, ItemPlacement, Location,
+    NpcId, NpcKey, Occupants, PendingHolder, Player, Room, RoomId, RoomIndex, RoomState,
+    find_item_def, spawn_item_carried_by_entity, spawn_item_in_container, spawn_item_in_room,
+    spawn_npc_from_content,
 };
 
 use crate::content::{DoorReset, ResetMode, WearSlot, ZoneCommandKind, ZoneDef};
+use crate::dg::host::{obj_to_obj, obj_to_room};
 use crate::dg::ids::stamp_spawn;
 use crate::equipment::TbaEquipment;
 
@@ -104,9 +106,11 @@ pub fn zone_reset_system(world: &mut World) {
     let mut tracker = world.remove_resource::<ZoneTracker>().unwrap_or_default();
     let mut resets = world.remove_resource::<ZoneResets>().unwrap_or_default();
     resets.zones.clear();
-    if tracker.zones.iter().any(|zone| !zone.booted) {
-        clear_departed_gear(world);
-    }
+    let displaced = if tracker.zones.iter().any(|zone| !zone.booted) {
+        clear_departed_gear(world, &tracker)
+    } else {
+        Vec::new()
+    };
 
     for zone in &mut tracker.zones {
         if !zone.booted {
@@ -135,6 +139,9 @@ pub fn zone_reset_system(world: &mut World) {
         resets.zones.push((zone.def.bot, zone.def.top));
         zone.age_mins = 0.0;
     }
+    for belonging in displaced {
+        rehome(world, belonging);
+    }
 
     world.insert_resource(tracker);
     world.insert_resource(resets);
@@ -154,26 +161,42 @@ pub fn zone_reset_system(world: &mut World) {
 ///   the resets make new mobs with new gear, so nothing would ever claim it,
 ///   and it would count against each item's world limit until the new mobs came
 ///   unarmed.
-fn clear_departed_gear(world: &mut World) {
+///
+/// Two things in a zone's floor items are the players', not the zone's. A board
+/// the zone still places is kept with its posts ([`keeps_board`]). What someone
+/// put into a zone's container is taken out before the container goes, and
+/// returned for [`rehome`] to put into the new one.
+fn clear_departed_gear(world: &mut World, tracker: &ZoneTracker) -> Vec<Displaced> {
     let mut doomed: Vec<Entity> = world
         .query::<(Entity, &PendingHolder)>()
         .iter(world)
         .filter(|(_, holder)| holder.0.starts_with("npc:"))
         .map(|(item, _)| item)
         .collect();
-    let mut ground = world.query::<(Entity, &ItemPlacement)>();
-    for (entity, placement) in ground.iter(world) {
-        if world.get::<Item>(entity).is_some()
-            && matches!(
-                placement,
-                ItemPlacement::Ground {
-                    dropped_at_unix: None,
-                    ..
-                }
-            )
-        {
-            doomed.push(entity);
-        }
+    let mut displaced = Vec::new();
+    let mut ground = world.query::<(Entity, &Item, &ItemPlacement, Has<BoardPosts>)>();
+    let placed: Vec<(Entity, RoomId)> = ground
+        .iter(world)
+        .filter_map(|(entity, item, placement, board)| {
+            let ItemPlacement::Ground {
+                room,
+                dropped_at_unix: None,
+            } = placement
+            else {
+                return None;
+            };
+            let room = RoomId::from(room.as_str());
+            let kept = board
+                && tracker
+                    .zones
+                    .iter()
+                    .any(|zone| places(&zone.def, &room, &item.def_id));
+            (!kept).then_some((entity, room))
+        })
+        .collect();
+    for (item, room) in placed {
+        take_out_belongings(world, tracker, item, &room, &mut displaced);
+        doomed.push(item);
     }
     while let Some(item) = doomed.pop() {
         if let Some(contents) = world.get::<ContainerContents>(item) {
@@ -181,6 +204,133 @@ fn clear_departed_gear(world: &mut World) {
         }
         let _ = world.despawn(item);
     }
+    displaced
+}
+
+/// Something a player left in a zone's container that a boot replaces.
+struct Displaced {
+    item: Entity,
+    /// The prototype of the container it was in.
+    container: ItemId,
+    /// The room that container stood in.
+    room: RoomId,
+}
+
+/// Take what the zones did not put there out of `container` and the zone's own
+/// containers inside it. A player's bag comes out whole.
+fn take_out_belongings(
+    world: &mut World,
+    tracker: &ZoneTracker,
+    container: Entity,
+    room: &RoomId,
+    displaced: &mut Vec<Displaced>,
+) {
+    let Some(def_id) = world.get::<Item>(container).map(|item| item.def_id.clone()) else {
+        return;
+    };
+    let contents: Vec<(Entity, ItemId)> = world
+        .get::<ContainerContents>(container)
+        .map(|contents| contents.entities().to_vec())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entity| Some((entity, world.get::<Item>(entity)?.def_id.clone())))
+        .collect();
+    if contents.is_empty() {
+        return;
+    }
+    let stocked: Vec<ItemId> = find_item_def(world, &def_id)
+        .and_then(|def| def.container)
+        .map(|def| def.contents.into_iter().map(|entry| entry.item).collect())
+        .unwrap_or_default();
+    for (item, item_id) in contents {
+        let from_the_zone = stocked.contains(&item_id)
+            || tracker.zones.iter().any(|zone| {
+                zone.def.commands.iter().any(|command| {
+                    matches!(
+                        &command.command,
+                        ZoneCommandKind::PutItem { item, container, .. }
+                            if *item == item_id && *container == def_id
+                    )
+                })
+            });
+        if from_the_zone {
+            take_out_belongings(world, tracker, item, room, displaced);
+        } else {
+            world.entity_mut(item).remove::<ContainedBy>();
+            displaced.push(Displaced {
+                item,
+                container: def_id.clone(),
+                room: room.clone(),
+            });
+        }
+    }
+}
+
+/// After the boot resets: put a player's item into the container that replaced
+/// the one it was in, or on that room's floor when none did.
+fn rehome(world: &mut World, belonging: Displaced) {
+    let Some(room) = world
+        .get_resource::<RoomIndex>()
+        .and_then(|index| index.map.get(&belonging.room).copied())
+    else {
+        tracing::warn!(room = %belonging.room, "a stored item's room is gone; item left in no place");
+        return;
+    };
+    let container = world
+        .query::<(Entity, &Item)>()
+        .iter(world)
+        .filter(|(_, item)| item.def_id == belonging.container)
+        .map(|(entity, _)| entity)
+        .find(|&entity| {
+            let mut at = entity;
+            while let Some(inside) = world.get::<ContainedBy>(at) {
+                at = inside.0;
+            }
+            world
+                .get::<Location>(at)
+                .is_some_and(|location| location.room == room)
+        });
+    if !container.is_some_and(|container| obj_to_obj(world, belonging.item, container)) {
+        obj_to_room(world, belonging.item, room);
+    }
+}
+
+/// Whether `def` drops `item` on the floor of `room`.
+fn places(def: &ZoneDef, room: &RoomId, item: &ItemId) -> bool {
+    def.commands.iter().any(|command| {
+        matches!(
+            &command.command,
+            ZoneCommandKind::DropItem { item: dropped, room: at, .. }
+                if dropped == item && at == room
+        )
+    })
+}
+
+/// Whether `command` would replace a board that is already in its place.
+///
+/// The zone files refresh a board by removing it and dropping a new one. In
+/// Circle that costs nothing, because the posts live in a file named after the
+/// board's vnum (`boards.c`); here they are on the board itself, so the pair
+/// leaves the standing board alone.
+fn keeps_board(world: &mut World, def: &ZoneDef, command: &ZoneCommandKind) -> bool {
+    let (ZoneCommandKind::RemoveItem { room, item } | ZoneCommandKind::DropItem { room, item, .. }) =
+        command
+    else {
+        return false;
+    };
+    if !places(def, room, item) {
+        return false;
+    }
+    let Some(room) = world
+        .get_resource::<RoomIndex>()
+        .and_then(|index| index.map.get(room).copied())
+    else {
+        return false;
+    };
+    world
+        .query_filtered::<(&Item, &Location), With<BoardPosts>>()
+        .iter(world)
+        .any(|(board, location)| &board.def_id == item && location.room == room)
 }
 
 /// Is any player inside the zone's `[bot, top]` room-number bounds?
@@ -217,6 +367,10 @@ fn execute_zone(world: &mut World, def: &ZoneDef) {
     let mut last_succeeded = false;
     for command in &def.commands {
         if command.if_flag && !last_succeeded {
+            continue;
+        }
+        if keeps_board(world, def, &command.command) {
+            last_succeeded = true;
             continue;
         }
         if let Some(succeeded) = execute_command(world, &command.command, &mut last_mob) {

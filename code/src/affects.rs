@@ -2,9 +2,10 @@
 //!
 //! Circle tracks many spell effects as `AFF_*` bits on the character rather
 //! than numeric `apply` modifiers. The pack keeps those in one runtime
-//! component, [`TbaSpellAffects`], with an independent round countdown per
-//! flag; they are ticked on [`TbaRound`](crate::combat::TbaRound) like the
-//! stat buffs and never join the additive equipment recompute.
+//! component, [`TbaSpellAffects`], with an independent countdown per flag.
+//! Unlike the round-ticked stat buffs they last as long as they do in Circle:
+//! the source durations are MUD hours (75 s), and `affect_update` ages them on
+//! the MUD hour pulse (`conditions::hourly_conditions`).
 //!
 //! The engine-facing halves are synced from here:
 //!
@@ -17,18 +18,28 @@
 //!   scripts through `affected_by_spell`); stock tbaMUD never consults the bit
 //!   in its own combat code.
 //!
-//! [`TbaDarkness`] is the room half of `darkness`: it writes the runtime
-//! `RoomState` `Dark` flag and counts its five-hour duration down on the MUD
-//! hour pulse (`conditions::hourly_conditions`).
+//! [`TbaDarkness`] is the room half of `darkness`: it writes the `RoomState`
+//! `Dark` flag and counts its five-hour duration down on the same pulse. The
+//! flag is saved with the room, so the countdown is too.
 
 use mib_core::prelude::*;
 use mib_stdlib::prelude::{MovementMode, Room, RoomState, RoomTag};
+use serde::{Deserialize, Serialize};
 
-use crate::dg::out::send_to_room;
+use crate::combat::{TbaHidden, TbaSneaking};
+use crate::dg::chardata::TbaDgAffects;
+use crate::dg::out::{is_playing, send_to_char, send_to_room};
+use crate::poison::TbaPoison;
+use crate::spells::TbaBuffs;
+use crate::stealth::{TbaInvisible, TbaTrueSight};
 
 /// The runtime categorical spell affects carried by one character.
 ///
-/// Every field is a countdown in combat rounds; zero means the flag is off.
+/// Every field counts the hourly updates left until the flag drops; zero means
+/// it is off. `affect_update` (`magic.c:57-78`) counts a duration down to zero
+/// and removes the affect on the update after that, so a source duration of `d`
+/// hours is `d + 1` updates: sanctuary's 4 lasts between 4 and 5 MUD hours,
+/// depending on when in the hour it was cast.
 /// Runtime-only (not registered with the `SaveRegistry`), matching the
 /// transient nature of Circle's affect bits in the pack.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,10 +61,14 @@ impl TbaSpellAffects {
     }
 }
 
-fn tick_field(field: &mut u32) {
-    if *field > 0 {
-        *field = field.saturating_sub(1);
-    }
+/// `affect_join` with `accum_duration`: start a flag for `hours` MUD hours, or
+/// add them to what is left of it.
+fn extend(field: &mut u32, hours: u32) {
+    *field = if *field == 0 {
+        hours.saturating_add(1)
+    } else {
+        field.saturating_add(hours)
+    };
 }
 
 fn with_affects(world: &mut World, entity: Entity, change: impl FnOnce(&mut TbaSpellAffects)) {
@@ -74,29 +89,30 @@ fn with_affects(world: &mut World, entity: Entity, change: impl FnOnce(&mut TbaS
     }
 }
 
-/// Grant (or refresh) `AFF_FLYING` for `rounds` combat rounds.
-pub fn grant_flying(world: &mut World, entity: Entity, rounds: u32) {
-    with_affects(world, entity, |a| a.flying = rounds.max(1));
+/// Grant `AFF_FLYING` for `hours` MUD hours, on top of any still running.
+pub fn grant_flying(world: &mut World, entity: Entity, hours: u32) {
+    with_affects(world, entity, |a| extend(&mut a.flying, hours));
 }
 
-/// Grant (or refresh) `AFF_WATERWALK` for `rounds` combat rounds.
-pub fn grant_water_walk(world: &mut World, entity: Entity, rounds: u32) {
-    with_affects(world, entity, |a| a.water_walk = rounds.max(1));
+/// Grant `AFF_WATERWALK` for `hours` MUD hours, on top of any still running.
+pub fn grant_water_walk(world: &mut World, entity: Entity, hours: u32) {
+    with_affects(world, entity, |a| extend(&mut a.water_walk, hours));
 }
 
-/// Grant (or refresh) `AFF_SANCTUARY` for `rounds` combat rounds.
-pub fn grant_sanctuary(world: &mut World, entity: Entity, rounds: u32) {
-    with_affects(world, entity, |a| a.sanctuary = rounds.max(1));
+/// Grant `AFF_SANCTUARY` for `hours` MUD hours, on top of any still running.
+pub fn grant_sanctuary(world: &mut World, entity: Entity, hours: u32) {
+    with_affects(world, entity, |a| extend(&mut a.sanctuary, hours));
 }
 
-/// Grant (or refresh) `AFF_PROTECT_EVIL` for `rounds` combat rounds.
-pub fn grant_protect_evil(world: &mut World, entity: Entity, rounds: u32) {
-    with_affects(world, entity, |a| a.protect_evil = rounds.max(1));
+/// Grant `AFF_PROTECT_EVIL` for `hours` MUD hours, on top of any still running.
+pub fn grant_protect_evil(world: &mut World, entity: Entity, hours: u32) {
+    with_affects(world, entity, |a| extend(&mut a.protect_evil, hours));
 }
 
-/// Grant (or refresh) `AFF_SLEEP` for `rounds` combat rounds.
-pub fn grant_sleep(world: &mut World, entity: Entity, rounds: u32) {
-    with_affects(world, entity, |a| a.sleep = rounds.max(1));
+/// Grant `AFF_SLEEP` for `hours` MUD hours. Sleep does not accumulate: Circle
+/// refuses the spell on someone already under it.
+pub fn grant_sleep(world: &mut World, entity: Entity, hours: u32) {
+    with_affects(world, entity, |a| a.sleep = hours.saturating_add(1));
 }
 
 /// Clear `AFF_SLEEP` without touching the character's position.
@@ -160,21 +176,63 @@ pub fn spell_affect_active(world: &World, entity: Entity, spell_id: &str) -> boo
     }
 }
 
-/// `TbaRound`: age every categorical affect one round and drop the component
-/// once all its flags have expired.
-pub fn tick_spell_affects(
-    mut commands: Commands,
-    mut affected: Query<(Entity, &mut TbaSpellAffects)>,
-) {
-    for (entity, mut affects) in &mut affected {
-        tick_field(&mut affects.flying);
-        tick_field(&mut affects.water_walk);
-        tick_field(&mut affects.sanctuary);
-        tick_field(&mut affects.protect_evil);
-        tick_field(&mut affects.sleep);
-        if affects.is_empty() {
-            commands.entity(entity).remove::<TbaSpellAffects>();
+/// `affect_update`: age every categorical affect by `hours` MUD hours, dropping
+/// what has run out with its wear-off line (`spell_parser.c`, `spello`).
+pub fn tick_spell_affects(world: &mut World, hours: u32) {
+    if hours == 0 {
+        return;
+    }
+    let affected: Vec<Entity> = world
+        .query_filtered::<Entity, With<TbaSpellAffects>>()
+        .iter(world)
+        .collect();
+    for entity in affected {
+        let mut ended: Vec<&'static str> = Vec::new();
+        with_affects(world, entity, |a| {
+            for (left, line) in [
+                (&mut a.flying, "You drift slowly to the ground."),
+                (&mut a.water_walk, "Your feet seem less buoyant."),
+                (&mut a.sanctuary, "The white aura around your body fades."),
+                (&mut a.protect_evil, "You feel less protected."),
+                (&mut a.sleep, "You feel less tired."),
+            ] {
+                if *left > 0 {
+                    *left = left.saturating_sub(hours);
+                    if *left == 0 {
+                        ended.push(line);
+                    }
+                }
+            }
+        });
+        if is_playing(world, entity) {
+            for line in ended {
+                send_to_char(world, entity, line);
+            }
         }
+    }
+}
+
+/// `raw_kill` (`fight.c`) removes every affect of the dead: the spells above,
+/// poison, the stat buffs, invisibility, true sight, stealth and whatever a
+/// script applied. A script's permanent stat adjustment is a changed base
+/// value, not an affect, and stays.
+pub fn strip_affects(world: &mut World, entity: Entity) {
+    let Ok(mut body) = world.get_entity_mut(entity) else {
+        return;
+    };
+    body.remove::<(
+        TbaSpellAffects,
+        TbaPoison,
+        TbaInvisible,
+        TbaTrueSight,
+        TbaSneaking,
+        TbaHidden,
+        TbaDgAffects,
+    )>();
+    if let Some(mut buffs) = body.get_mut::<TbaBuffs>()
+        && buffs.buffs.iter().any(|buff| !buff.is_adjustment())
+    {
+        buffs.buffs.retain(|buff| buff.is_adjustment());
     }
 }
 
@@ -211,8 +269,10 @@ pub fn sync_movement_mode(
 }
 
 /// A room darkened by the `darkness` spell (`magic.c:987-997`), lasting five
-/// MUD hours. Runtime-only; the visible state is the `RoomState` `Dark` flag.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+/// MUD hours. The visible state is the `RoomState` `Dark` flag, which persists;
+/// this is saved in the same document so a restart resumes the countdown
+/// instead of leaving the room dark for good.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TbaDarkness {
     pub hours_left: u32,
 }

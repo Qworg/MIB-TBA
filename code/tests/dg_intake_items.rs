@@ -272,10 +272,12 @@ fn get_from_a_container_asks_the_contained_object() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     obj_trigger(&mut s.app, 100, "g", 8, REFUSE);
 
     say(&mut s.app, s.alice, "get gem from chest");
@@ -396,10 +398,12 @@ fn a_cursed_object_is_refused_after_its_triggers() {
 fn put_asks_the_drop_trigger_of_the_object() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let gem = item_carried(&mut s.app, s.alice, 8, "a green gem");
     obj_trigger(&mut s.app, 100, "h", 8, REFUSE);
 
@@ -1338,10 +1342,12 @@ fn the_object_that_was_asked_is_the_object_that_moves() {
     assert!(on_ground(&s.app, first));
 
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app
-        .world_mut()
-        .entity_mut(bag)
-        .insert(Container { capacity: 5 });
+    s.app.world_mut().entity_mut(bag).insert(Container {
+        capacity: 5,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let a = item_carried(&mut s.app, s.alice, 8, "a green gem");
     let b = item_carried(&mut s.app, s.alice, 9, "a green gem");
     obj_trigger(&mut s.app, 102, "h", 9, REFUSE);
@@ -1407,10 +1413,12 @@ fn eat_counts_with_a_prefix() {
 fn put_takes_an_object_from_the_floor_through_its_triggers() {
     let mut s = scene();
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app
-        .world_mut()
-        .entity_mut(bag)
-        .insert(Container { capacity: 5 });
+    s.app.world_mut().entity_mut(bag).insert(Container {
+        capacity: 5,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let gem = item_on_ground(&mut s.app, s.temple, 8, "a green gem");
     obj_trigger(&mut s.app, 100, "g", 8, REFUSE);
     say(&mut s.app, s.alice, "put gem in bag");
@@ -1766,10 +1774,12 @@ fn typed(app: &mut App, who: Entity, input: PlayerInput) -> String {
 fn put_refuses_a_cursed_object_for_a_container_on_the_floor() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     define_item(&mut s.app, 5, TbaItemKind::Weapon, &[], &["sword"]);
     s.app
@@ -1793,10 +1803,12 @@ fn put_refuses_a_cursed_object_for_a_container_on_the_floor() {
 fn put_of_a_cursed_object_into_a_carried_bag_is_counted_as_unmodelled() {
     let mut s = scene();
     let bag = item_carried(&mut s.app, s.alice, 7, "a leather bag");
-    s.app
-        .world_mut()
-        .entity_mut(bag)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(bag).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     define_item(&mut s.app, 5, TbaItemKind::Weapon, &[], &["sword"]);
     s.app
@@ -1826,10 +1838,12 @@ fn put_into_a_full_container_is_refused() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 1 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 1,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     let sword = item_carried(&mut s.app, s.alice, 5, "a rusty sword");
     let said = say(&mut s.app, s.alice, "put sword in chest");
     assert!(said.contains("can't hold any more"), "{said}");
@@ -1848,10 +1862,12 @@ fn get_from_a_container_empties_its_contents_and_tells_the_quests() {
     let mut s = scene();
     let chest = item_on_ground(&mut s.app, s.temple, 7, "a wooden chest");
     let gem = item_inside(&mut s.app, chest, 8, "a green gem");
-    s.app
-        .world_mut()
-        .entity_mut(chest)
-        .insert(Container { capacity: 10 });
+    s.app.world_mut().entity_mut(chest).insert(Container {
+        capacity: 10,
+        closed: false,
+        locked: false,
+        key: None,
+    });
     say(&mut s.app, s.alice, "get gem from chest");
     assert_eq!(carried_by(&s.app, gem), Some(s.alice));
     assert!(s.app.world().get::<ContainedBy>(gem).is_none());

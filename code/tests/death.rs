@@ -57,7 +57,7 @@ fn death_penalty_gold_moves_into_the_corpse() {
     app.init_resource::<VisibilityPolicy>();
     app.add_message::<PlayerDefeated>();
     app.add_message::<TeleportPlayer>();
-    app.add_message::<mib_stdlib::prelude::PlayerMoved>();
+    app.add_message::<mib_stdlib::prelude::RoomEntered>();
     app.add_message::<OutputEvent>();
 
     let start = app

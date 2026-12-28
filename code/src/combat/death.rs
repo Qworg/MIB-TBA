@@ -79,8 +79,8 @@ pub fn mark_defeated(world: &mut World, mut cursor: Local<MessageCursor<PlayerDe
     }
 }
 
-/// `BridgeSet::Game`, after `handle_player_death`: take off what went into the
-/// corpse, and once the engine has returned a player to life (its [`Dead`] is
+/// `BridgeSet::Game`, after `handle_player_death`: end every affect on the dead,
+/// take off what went into the corpse, and once the engine has returned a player to life (its [`Dead`] is
 /// gone), put the body on its feet with full hit points.
 pub fn restore_the_risen(world: &mut World) {
     let waiting: Vec<(Entity, bool)> = world
@@ -88,6 +88,7 @@ pub fn restore_the_risen(world: &mut World) {
         .iter(world)
         .collect();
     for (player, dead) in waiting {
+        crate::affects::strip_affects(world, player);
         if let Some(worn) = world.get::<TbaEquipment>(player) {
             let mut kept = worn.slots.clone();
             kept.retain(|_, item| {

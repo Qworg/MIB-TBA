@@ -433,6 +433,17 @@ impl Play {
             .insert(DgLastRoom(room));
     }
 
+    /// Let `hours` MUD hours pass on the world clock, one update at a time.
+    pub fn hours(&mut self, hours: u32) {
+        for _ in 0..hours {
+            self.app
+                .world_mut()
+                .resource_mut::<mib_stdlib::prelude::WorldClock>()
+                .now_secs += mib_tba::items::WORLD_SECONDS_PER_HOUR;
+            self.tick(0.1);
+        }
+    }
+
     /// Run one combat round (`TbaRound`), then `Update` so the bridge delivers
     /// what the round produced.
     pub fn round(&mut self) {
@@ -480,4 +491,41 @@ impl Play {
                 .map(|var| var.value.clone())
         })
     }
+}
+
+/// Boot the real composition on `docs`, restored the way the server restores
+/// its database, and run it until every zone has had its boot reset.
+pub fn boot_with_docs(docs: Vec<mib_persist::prelude::SnapshotDoc>) -> App {
+    let (bridge, bevy, _feed) = Bridge::start().expect("bridge start");
+    let mut app = compose(bevy);
+    app.insert_resource(mib_core::app::AwaitingRestore);
+    app.insert_resource(mib_stdlib::prelude::PendingRestore(docs));
+    mib_host::add_boot_restore(&mut app);
+    // The app outlives this call and has no session to serve.
+    std::mem::forget(bridge);
+    app.update();
+    settle(&mut app);
+    app
+}
+
+/// A few fixed ticks, each with its frame: resets, placements and saves land.
+pub fn settle(app: &mut App) {
+    for _ in 0..3 {
+        app.world_mut()
+            .resource_mut::<Time<Fixed>>()
+            .advance_by(std::time::Duration::from_secs_f32(0.1));
+        app.world_mut().run_schedule(FixedUpdate);
+        app.update();
+        app.world_mut().flush();
+    }
+}
+
+/// Everything the running world has saved, for [`boot_with_docs`].
+pub fn saved_docs(app: &App) -> Vec<mib_persist::prelude::SnapshotDoc> {
+    app.world()
+        .resource::<mib_stdlib::prelude::SaveMirror>()
+        .docs
+        .values()
+        .cloned()
+        .collect()
 }

@@ -657,15 +657,7 @@ fn test_app() -> App {
             .chain(),
     );
     app.init_schedule(TbaRound);
-    app.add_systems(
-        TbaRound,
-        (
-            tick_buffs,
-            tick_spell_affects,
-            tick_true_sight,
-            tick_invisible,
-        ),
-    );
+    app.add_systems(TbaRound, (tick_buffs, tick_true_sight, tick_invisible));
     app
 }
 
@@ -2008,10 +2000,12 @@ fn fly_and_waterwalk_install_movement_mode_until_they_expire() {
     );
     assert_eq!(
         app.world().get::<TbaSpellAffects>(mage).map(|a| a.flying),
-        Some(2)
+        Some(3)
     );
-    run_round(&mut app);
-    run_round(&mut app);
+    tick_spell_affects(app.world_mut(), 2);
+    run_game(&mut app);
+    assert!(app.world().get::<TbaSpellAffects>(mage).is_some());
+    tick_spell_affects(app.world_mut(), 1);
     run_game(&mut app);
     assert!(app.world().get::<MovementMode>(mage).is_none());
     assert!(app.world().get::<TbaSpellAffects>(mage).is_none());
@@ -2038,7 +2032,7 @@ fn sanctuary_halves_spell_damage_and_then_expires() {
         app.world()
             .get::<TbaSpellAffects>(goblin)
             .map(|a| a.sanctuary),
-        Some(2)
+        Some(3)
     );
 
     cast_and_settle(&mut app, mage, "cast 'test bolt' goblin");
@@ -2048,8 +2042,10 @@ fn sanctuary_halves_spell_damage_and_then_expires() {
         "a 10-point bolt is halved to 5 by sanctuary"
     );
 
-    run_round(&mut app);
-    run_round(&mut app);
+    tick_spell_affects(app.world_mut(), 2);
+    run_game(&mut app);
+    assert!(app.world().get::<TbaSpellAffects>(goblin).is_some());
+    tick_spell_affects(app.world_mut(), 1);
     run_game(&mut app);
     assert!(
         app.world().get::<TbaSpellAffects>(goblin).is_none(),
@@ -2068,10 +2064,12 @@ fn protection_from_evil_records_the_flag_and_expires() {
         app.world()
             .get::<TbaSpellAffects>(mage)
             .map(|a| a.protect_evil),
-        Some(2)
+        Some(3)
     );
-    run_round(&mut app);
-    run_round(&mut app);
+    tick_spell_affects(app.world_mut(), 2);
+    run_game(&mut app);
+    assert!(app.world().get::<TbaSpellAffects>(mage).is_some());
+    tick_spell_affects(app.world_mut(), 1);
     run_game(&mut app);
     assert!(app.world().get::<TbaSpellAffects>(mage).is_none());
 }
@@ -2098,7 +2096,7 @@ fn sleep_puts_the_victim_to_sleep_and_blocks_magical_wake() {
     cast_and_settle(&mut app, mage, "cast 'sleep' goblin");
     assert_eq!(
         app.world().get::<TbaSpellAffects>(goblin).map(|a| a.sleep),
-        Some(4)
+        Some(5)
     );
 }
 

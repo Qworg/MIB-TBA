@@ -465,12 +465,14 @@ fn remove_affect(target: Entity, source: &str, buffs: &mut Query<&mut TbaBuffs>)
     before != store.buffs.len()
 }
 
-/// The pulse count an affect is installed for: the spell's static
+/// How long an affect is installed for: the spell's static
 /// [`SpellDef::duration`] plus its per-level [`SpellDef::duration_bonus`], at
-/// least one round so a level-1 caster never installs an inert affect.
-fn affect_rounds(spell: &SpellDef, level: u32) -> u32 {
-    let rounds = i64::from(spell.duration) + i64::from(spell.duration_bonus.bonus(level));
-    rounds.max(1) as u32
+/// least one so a level-1 caster never installs an inert affect. The unit is
+/// the consumer's: combat rounds for a stat buff, MUD hours for the
+/// categorical affects ([`crate::affects`]).
+fn affect_duration(spell: &SpellDef, level: u32) -> u32 {
+    let duration = i64::from(spell.duration) + i64::from(spell.duration_bonus.bonus(level));
+    duration.max(1) as u32
 }
 
 /// Install (or refresh) a buff affect on `target`, lasting `rounds`.
@@ -1198,9 +1200,9 @@ fn apply_spell_to_target(
             // affect whose source duration is in hours (`poison` = level) lasts
             // 25 rounds per hour in the round-ticked buff list.
             let rounds = if poison_spell {
-                affect_rounds(spell, caster_level).saturating_mul(25)
+                affect_duration(spell, caster_level).saturating_mul(25)
             } else {
-                affect_rounds(spell, caster_level)
+                affect_duration(spell, caster_level)
             };
             add_buff(
                 target,
@@ -1296,7 +1298,7 @@ fn apply_spell_to_target(
             if grants_true_sight(spell_id) {
                 crate::stealth::grant_true_sight(
                     target,
-                    affect_rounds(spell, caster_level),
+                    affect_duration(spell, caster_level),
                     commands,
                 );
             }
@@ -1337,7 +1339,7 @@ fn apply_spell_to_target(
         SpellKind::Invisibility => {
             // `AFF_INVISIBLE` (`magic.c:432-443`): a veil, not a stat, so it
             // is its own transient component rather than an `AffectLocation`.
-            crate::stealth::grant_invisible(target, affect_rounds(spell, caster_level), commands);
+            crate::stealth::grant_invisible(target, affect_duration(spell, caster_level), commands);
             output.write(text(target, "You feel a veil settle over you."));
         }
         SpellKind::Create => {
@@ -1487,30 +1489,30 @@ fn apply_spell_to_target(
             });
         }
         SpellKind::Fly => {
-            let rounds = affect_rounds(spell, caster_level);
+            let hours = affect_duration(spell, caster_level);
             let target_entity = target;
             commands.queue(move |world: &mut World| {
-                crate::affects::grant_flying(world, target_entity, rounds);
+                crate::affects::grant_flying(world, target_entity, hours);
             });
             if resolved.is_player {
                 output.write(text(target, "You float above the ground."));
             }
         }
         SpellKind::WaterWalk => {
-            let rounds = affect_rounds(spell, caster_level);
+            let hours = affect_duration(spell, caster_level);
             let target_entity = target;
             commands.queue(move |world: &mut World| {
-                crate::affects::grant_water_walk(world, target_entity, rounds);
+                crate::affects::grant_water_walk(world, target_entity, hours);
             });
             if resolved.is_player {
                 output.write(text(target, "You feel webbing between your toes."));
             }
         }
         SpellKind::Sanctuary => {
-            let rounds = affect_rounds(spell, caster_level);
+            let hours = affect_duration(spell, caster_level);
             let target_entity = target;
             commands.queue(move |world: &mut World| {
-                crate::affects::grant_sanctuary(world, target_entity, rounds);
+                crate::affects::grant_sanctuary(world, target_entity, hours);
             });
             if resolved.is_player {
                 output.write(text(target, "A white aura momentarily surrounds you."));
@@ -1526,10 +1528,10 @@ fn apply_spell_to_target(
             }
         }
         SpellKind::ProtectEvil => {
-            let rounds = affect_rounds(spell, caster_level);
+            let hours = affect_duration(spell, caster_level);
             let target_entity = target;
             commands.queue(move |world: &mut World| {
-                crate::affects::grant_protect_evil(world, target_entity, rounds);
+                crate::affects::grant_protect_evil(world, target_entity, hours);
             });
             if resolved.is_player {
                 output.write(text(target, "You feel invulnerable!"));
@@ -1553,10 +1555,10 @@ fn apply_spell_to_target(
             let was_awake = combatants
                 .get(target)
                 .is_ok_and(|combatant| combatant.position > Position::Sleeping);
-            let rounds = affect_rounds(spell, caster_level);
+            let hours = affect_duration(spell, caster_level);
             let target_entity = target;
             commands.queue(move |world: &mut World| {
-                crate::affects::grant_sleep(world, target_entity, rounds);
+                crate::affects::grant_sleep(world, target_entity, hours);
                 if let Some(mut combatant) = world.get_mut::<TbaCombatant>(target_entity)
                     && combatant.position > Position::Sleeping
                 {
@@ -1967,9 +1969,9 @@ fn apply_spell_to_target(
         && !lethal
     {
         let rounds = if saved && spell.save == SaveEffect::Half {
-            affect_rounds(spell, caster_level).min(1)
+            affect_duration(spell, caster_level).min(1)
         } else {
-            affect_rounds(spell, caster_level)
+            affect_duration(spell, caster_level)
         };
         add_buff(
             target,
